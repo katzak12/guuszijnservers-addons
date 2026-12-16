@@ -52,6 +52,22 @@
     '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
     '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
     '.gg-m-more{display:flex;justify-content:center;padding:.5rem 0 1rem}',
+    '.gg-c{align-items:flex-start;gap:1rem;padding:1rem 1.1rem;border-radius:14px;margin-bottom:.7rem}',
+    '.gg-c > img,.gg-c > .gg-m-ph{width:76px;height:76px;border-radius:14px}',
+    '.gg-c-main{flex:1;min-width:0}',
+    '.gg-c-title{font-size:1.15rem;font-weight:600;white-space:normal}',
+    '.gg-c-by{color:#8f8a82;font-size:.88rem;font-weight:400;margin-left:.5rem}',
+    '.gg-c-desc{color:#b5afa6;margin:.3rem 0 .6rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    '.gg-c-tags{display:flex;flex-wrap:wrap;gap:.35rem}',
+    '.gg-c-tag{font-size:.78rem;color:#c9c3b9;background:#202024;border-radius:999px;padding:.18rem .6rem}',
+    '.gg-c-tag.src{color:#c9a46a}',
+    '.gg-c-side{display:flex;flex-direction:column;align-items:flex-end;gap:.3rem;flex:0 0 auto;color:#8f8a82;font-size:.88rem;text-align:right}',
+    '.gg-c-stat b{color:#ece7de;font-weight:600}',
+    '.gg-c-side .gg-m-btn{margin-top:.35rem;padding:.5rem 1.1rem;font-size:.92rem}',
+    '.gg-m-row{padding:.85rem 1rem}',
+    '.gg-m-row img,.gg-m-ph{width:52px;height:52px;border-radius:10px}',
+    '.gg-m-name{font-size:1.02rem}',
+    '@media (max-width:600px){.gg-c{flex-wrap:wrap}.gg-c > img,.gg-c > .gg-m-ph{width:56px;height:56px}.gg-c-side{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:.8rem}}',
     '.gg-m-dhead{display:flex;gap:1rem;align-items:center;margin:1rem 0 1.2rem}',
     '.gg-m-dhead img,.gg-m-dhead .gg-m-ph{width:64px;height:64px;border-radius:12px;object-fit:cover}',
     '.gg-m-sub a,.gg-m-body a{color:#c9a46a}',
@@ -115,7 +131,7 @@
     if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
     var index = sort === 'relevance' && !q ? 'downloads' : sort;
     var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
-    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
+    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), mc: (h.versions || []).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
   }
   async function mrVersion(pid, info) {
     var u = 'https://api.modrinth.com/v2/project/' + pid + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders));
@@ -132,6 +148,8 @@
   }
   var HANGAR_SORT = { relevance: '', downloads: '-downloads', follows: '-stars', newest: '-newest', updated: '-updated' };
   // Modrinth plugin categories; Hangar has fewer, so only the ones with a clear match are searched there
+  var CAT_ICON = { adventure: '🧭', cursed: '💀', decoration: '🏠', economy: '💲', equipment: '⚔️', food: '🍎', 'game-mechanics': '🎚️', library: '📚', magic: '✨', management: '🗂️', minigame: '🎯', mobs: '🐷', optimization: '⚡', social: '💬', storage: '📦', technology: '🔧', transportation: '🚚', utility: '🧰', worldgen: '🌍' };
+  function catLabel(c) { return c === 'worldgen' ? 'World generation' : c.replace(/-/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); }); }
   var CATEGORIES = ['adventure', 'cursed', 'decoration', 'economy', 'equipment', 'food', 'game-mechanics', 'library', 'magic', 'management', 'minigame', 'mobs', 'optimization', 'social', 'storage', 'technology', 'transportation', 'utility', 'worldgen'];
   var HANGAR_CAT = { economy: 'economy', management: 'admin_tools', social: 'chat', minigame: 'games', 'game-mechanics': 'gameplay', worldgen: 'world_management', library: 'dev_tools' };
   async function hgSearch(q, info, sort, offset, cat) {
@@ -140,7 +158,7 @@
     var u = 'https://hangar.papermc.io/api/v1/projects?limit=' + PAGE + '&offset=' + (offset || 0) + '&q=' + encodeURIComponent(q) + '&platform=' + info.hangar + (s ? '&sort=' + s : '') + (cat ? '&category=' + HANGAR_CAT[cat] : '');
     if (info.mc && !info.anyVersion) u += '&version=' + encodeURIComponent(info.mc);
     var j = await getJson(u);
-    return (j.result || []).map(function (p) { return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, author: p.namespace.owner, desc: p.description, icon: p.avatarUrl, downloads: (p.stats || {}).downloads, url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug }; });
+    return (j.result || []).map(function (p) { return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, author: p.namespace.owner, desc: p.description, icon: p.avatarUrl, downloads: (p.stats || {}).downloads, follows: (p.stats || {}).stars, updated: p.lastUpdated, cats: Object.keys(HANGAR_CAT).filter(function (k) { return HANGAR_CAT[k] === p.category; }).slice(0, 1), url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug }; });
   }
   async function hgVersion(slug, info) {
     var u = 'https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(slug) + '/versions?limit=10&platform=' + info.hangar;
@@ -157,7 +175,7 @@
   var SPIGET = 'https://api.spiget.org/v2';
   var SPIGET_SORT = { relevance: '-downloads', downloads: '-downloads', follows: '-likes', newest: '-releaseDate', updated: '-updateDate' };
   function spItem(r) {
-    return { source: 'spigot', id: 'spigot:' + r.id, slug: String(r.id), name: r.name, author: '', desc: r.tag, icon: r.icon && r.icon.url ? 'https://www.spigotmc.org/' + r.icon.url : '', downloads: r.downloads, url: 'https://www.spigotmc.org/resources/' + r.id, premium: r.premium };
+    return { source: 'spigot', id: 'spigot:' + r.id, slug: String(r.id), name: r.name, author: '', desc: r.tag, icon: r.icon && r.icon.url ? 'https://www.spigotmc.org/' + r.icon.url : '', downloads: r.downloads, follows: r.likes, updated: r.updateDate ? new Date(r.updateDate * 1000).toISOString() : '', cats: [], mc: (r.testedVersions || []).slice(-1)[0] || '', url: 'https://www.spigotmc.org/resources/' + r.id, premium: r.premium };
   }
   async function spSearch(q, info, sort, offset, cat) {
     if (!info.spigot || cat) return []; // Spiget categories do not map to Modrinth's
@@ -529,13 +547,16 @@
     var installed = Object.keys(ctx.man.files).some(function (f) { var m = ctx.man.files[f], n = norm(it.name.split(/\s[|\-–]\s/)[0]); return m.id === it.id || norm(m.name) === n || fileBase(f) === n; });
     box.innerHTML = '<button class="gg-m-btn" data-back>← Back</button>' +
       '<div class="gg-m-dhead">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') +
-      '<div class="gg-m-info"><div class="gg-m-title">' + esc(it.name) + '</div><div class="gg-m-sub">' + esc(SOURCE_NAME[it.source]) + (it.downloads ? ' · ' + num(it.downloads) + ' downloads' : '') + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">open site</a></div></div>' +
+      '<div class="gg-m-info"><div class="gg-m-title">' + esc(it.name) + (it.author ? '<span class="gg-c-by">by ' + esc(it.author) + '</span>' : '') + '</div>' +
+      '<div class="gg-m-sub">' + esc(SOURCE_NAME[it.source]) + (it.downloads ? ' · ⬇ ' + num(it.downloads) + ' downloads' : '') + (it.follows != null ? ' · ♥ ' + num(it.follows) : '') + (it.updated ? ' · ⟳ updated ' + ago(it.updated) : '') + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">open site</a></div>' +
+      '<div class="gg-m-sub gg-d-ver">Latest version: …</div><div class="gg-c-tags" style="margin-top:.4rem">' + tags(it.cats) + '</div></div>' +
       (installed ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-install>Install</button>') + '</div>' +
       '<div class="gg-m-body"><div class="gg-m-empty">Loading description…</div></div>';
     window.scrollTo(0, ctx.el.getBoundingClientRect().top + window.scrollY - 80);
     box.querySelector('[data-back]').onclick = function () { closeDetail(ctx); };
     var ib = box.querySelector('[data-install]');
     if (ib) ib.onclick = function () { busy(ctx, ib, 'Installing…', function () { return install(ctx, it); }).then(function () { ib.textContent = 'Installed'; ib.disabled = true; ib.className = 'gg-m-btn'; }); };
+    latest(it, ctx.info).then(function (v) { var el = box.querySelector('.gg-d-ver'); if (el) el.textContent = v ? 'Latest version for this server: ' + v.version + (v.published ? ' (' + ago(v.published) + ')' : '') : 'No version for this server type / Minecraft version'; }).catch(function () { var el = box.querySelector('.gg-d-ver'); if (el) el.textContent = ''; });
     var body = box.querySelector('.gg-m-body');
     try { var html = sanitize(await projectBody(it)); body.innerHTML = html || '<div class="gg-m-empty">No description.</div>'; }
     catch (e) { body.innerHTML = '<div class="gg-m-empty">Could not load the description: ' + esc(e.message) + '</div>'; }
@@ -575,6 +596,22 @@
       '<div class="gg-m-meta">' + esc(it.meta || '') + '</div>' + (it.desc ? '<div class="gg-m-desc">' + esc(it.desc) + '</div>' : '') + '</div>' +
       '<div class="gg-m-act">' + actions + '</div></div>';
   }
+  function ago(d) {
+    var t = Date.parse(d); if (!t) return '';
+    var s = (Date.now() - t) / 1000, u = [[31536000, 'year'], [2592000, 'month'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+    for (var i = 0; i < u.length; i++) if (s >= u[i][0]) { var n = Math.floor(s / u[i][0]); return n + ' ' + u[i][1] + (n > 1 ? 's' : '') + ' ago'; }
+    return 'just now';
+  }
+  function tags(cats) { return (cats || []).map(function (c) { return '<span class="gg-c-tag">' + (CAT_ICON[c] || '') + ' ' + esc(catLabel(c)) + '</span>'; }).join(''); }
+  function cardHtml(it, button) {
+    return '<div class="gg-m-row gg-c">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="" loading="lazy">' : '<div class="gg-m-ph"></div>') +
+      '<div class="gg-c-main"><div class="gg-m-name gg-c-title"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a>' + (it.author ? '<span class="gg-c-by">by ' + esc(it.author) + '</span>' : '') + '</div>' +
+      '<div class="gg-c-desc">' + esc(it.desc || '') + '</div>' +
+      '<div class="gg-c-tags">' + tags(it.cats) + '<span class="gg-c-tag src">' + esc(SOURCE_NAME[it.source]) + '</span>' + (it.mc ? '<span class="gg-c-tag">MC ' + esc(it.mc) + '</span>' : '') + '</div></div>' +
+      '<div class="gg-c-side"><div class="gg-c-stat">⬇ <b>' + num(it.downloads) + '</b> downloads</div>' +
+      (it.follows != null ? '<div class="gg-c-stat">♥ <b>' + num(it.follows) + '</b> ' + (it.source === 'modrinth' ? 'followers' : it.source === 'hangar' ? 'stars' : 'likes') + '</div>' : '') +
+      (it.updated ? '<div class="gg-c-stat">⟳ ' + ago(it.updated) + '</div>' : '') + button + '</div></div>';
+  }
   async function refresh(ctx) {
     ctx.files = ((await listDir(ctx.id, ctx.info.dir)) || []).filter(function (f) { return f.isFile && /\.jar(\.disabled)?$/i.test(f.name); });
     ctx.man = await loadMan(ctx.id, ctx.info.dir);
@@ -594,8 +631,7 @@
     if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
     if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
     list.innerHTML = ctx.results.map(function (it, i) {
-      it.meta = (it.author ? 'by ' + it.author + ' · ' : '') + num(it.downloads) + ' downloads · ' + SOURCE_NAME[it.source];
-      return rowHtml(it, have[it.id] || have['n:' + norm(it.name.split(/\s[|\-–]\s/)[0])] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
+      return cardHtml(it, have[it.id] || have['n:' + norm(it.name.split(/\s[|\-–]\s/)[0])] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
     }).join('');
     list.querySelectorAll('button[data-i]').forEach(function (b) {
       b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
@@ -704,7 +740,7 @@
       '<div class="gg-m-msg"></div>' +
       '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
       '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…">' +
-      '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + c.replace(/-/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); }).replace('Worldgen', 'World generation') + '</option>'; }).join('') + '</select>' +
+      '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + CAT_ICON[c] + ' ' + catLabel(c) + '</option>'; }).join('') + '</select>' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
       '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + '</select></div>' +
       '<div class="gg-m-list"></div><div class="gg-m-detail" style="display:none"></div></div>';
