@@ -52,6 +52,12 @@
     '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
     '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
     '.gg-m-more{display:flex;justify-content:center;padding:.5rem 0 1rem}',
+    '.gg-m-jar{margin:-.4rem 0 1rem}',
+    '.gg-m-jarline{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;color:#b5afa6;font-size:.92rem}',
+    '.gg-m-jarline b{color:#ece7de;font-weight:600}',
+    '.gg-m-jarbox{padding:.8rem 1rem;border-radius:12px;background:#1d1d21;border:1px solid rgba(184,147,90,.45)}',
+    '.gg-m-jarbox details{margin-top:.5rem;color:#b5afa6;font-size:.88rem}',
+    '.gg-m-jarbox summary{cursor:pointer;color:#c9a46a}',
     '.gg-m-row{padding:.85rem 1rem}',
     '.gg-m-row img,.gg-m-ph{width:52px;height:52px;border-radius:10px}',
     '.gg-m-name{font-size:1.02rem}',
@@ -126,6 +132,7 @@
     else if (/fabric/.test(disp) || has('fabric')) { set('mods', 'Fabric', ['fabric'], null); info.dir = 'mods'; }
     else { info.label = 'Vanilla'; }
     info.spigot = info.loaders.indexOf('spigot') >= 0 || info.loaders.indexOf('bukkit') >= 0;
+    info.def = def;
     return info;
   }
 
@@ -487,6 +494,54 @@
   }
   function niceName(ctx, file) { var m = ctx.man.files[file]; return m ? m.name : file.replace(/\.jar(\.disabled)?$/, ''); }
 
+  /* ================= server jar updates (Paper builds of the same Minecraft version) ================= */
+  // Only newer builds of the same Minecraft version: switching versions can break worlds and plugins.
+  // The jar is swapped in place (no reinstall, so server.properties etc. stay as they are) after a backup copy.
+  function jarInfo(ctx) {
+    var def = ctx.info.def || {}, data = def.data || {};
+    var cmd = (def.run && def.run.command) || '';
+    return { build: data.build ? String(data.build.value) : '', jar: (/-jar\s+(\S+)/.exec(cmd) || [])[1] || 'paper.jar' };
+  }
+  async function checkJar(ctx) {
+    var box = ctx.el.querySelector('.gg-m-jar');
+    if (!box || ctx.info.label !== 'Paper' || !ctx.info.mc) return;
+    var cur = jarInfo(ctx), builds;
+    try { builds = await getJson('https://fill.papermc.io/v3/projects/paper/versions/' + encodeURIComponent(ctx.info.mc) + '/builds'); }
+    catch (e) { box.innerHTML = '<div class="gg-m-sub">Server jar: could not check PaperMC (' + esc(e.message) + ')</div>'; return; }
+    var newest = builds.filter(function (b) { return b.channel === 'STABLE'; })[0] || builds[0];
+    if (!newest) return;
+    var head = 'Server jar: <b>Paper ' + esc(ctx.info.mc) + '</b> · build ' + esc(cur.build || '?');
+    if (cur.build && +cur.build >= newest.id) { box.innerHTML = '<div class="gg-m-jarline">' + head + ' <span class="gg-m-badge">up to date</span></div>'; return; }
+    var newer = builds.filter(function (b) { return !cur.build || b.id > +cur.build; }).slice(0, 12);
+    var changes = [];
+    newer.forEach(function (b) { (b.commits || []).forEach(function (c) { changes.push('#' + b.id + ' ' + String(c.message || '').split('\n')[0]); }); });
+    box.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + head + ' → <b>build ' + newest.id + '</b> available <span class="gg-m-sub">(' + ago(newest.time) + ')</span>' +
+      '<button class="gg-m-btn gold" data-jar>Update server jar</button></div>' +
+      (changes.length ? '<details><summary>What changed (' + changes.length + ')</summary><ul>' + changes.slice(0, 40).map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></details>' : '') + '</div>';
+    var btn = box.querySelector('[data-jar]');
+    btn.onclick = function () { busy(ctx, btn, 'Updating…', function () { return updateJar(ctx, newest, cur); }).then(function () { checkJar(ctx); }); };
+  }
+  async function updateJar(ctx, build, cur) {
+    var url = build.downloads && build.downloads['server:default'] && build.downloads['server:default'].url;
+    if (!url) throw new Error('No download for build ' + build.id);
+    var r = await fetch(url);
+    if (!r.ok) throw new Error('Download failed (' + r.status + ')');
+    var blob = await r.blob(), head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+    if (blob.size < 1e6 || head[0] !== 0x50 || head[1] !== 0x4b) throw new Error('The download does not look like a jar; nothing was changed.');
+    var backupName = cur.jar + '.bak-build' + (cur.build || 'unknown');
+    await putFile(ctx.id, backupName, await getBlob(ctx.id, cur.jar));
+    await putFile(ctx.id, cur.jar, blob);
+    var def = await (await api('/servers/' + ctx.id + '/definition')).json();
+    if (def.data && def.data.build) {
+      def.data.build.value = def.data.build.type === 'integer' ? build.id : String(build.id);
+      var w = await api('/servers/' + ctx.id + '/definition', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(def) });
+      if (!w.ok) msg(ctx, 'err', 'Jar updated, but the build number in the server settings could not be saved (' + w.status + ').');
+      ctx.info.def = def;
+    }
+    ctx.changed = true;
+    msg(ctx, 'ok', 'Server jar updated to Paper ' + ctx.info.mc + ' build ' + build.id + '. The old jar is kept as ' + backupName + '.');
+  }
+
   /* ================= project page inside the panel ================= */
   // Small markdown subset -> HTML. The result always goes through sanitize() before it is shown.
   function mdToHtml(md) {
@@ -743,7 +798,7 @@
       panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">' + (info.kind === 'mods' ? 'Mod support for ' + esc(info.label) + ' is the next step and is not ready yet.' : 'Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.') + '</div></div>';
       return;
     }
-    panel.innerHTML = '<div class="gg-m">' + head +
+    panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-jar"></div>' +
       (info.note ? '<div class="gg-m-note">' + esc(info.note) + '</div>' : '') +
       '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div>' +
       '<div class="gg-m-msg"></div>' +
@@ -772,6 +827,7 @@
     rb.onclick = function () { busy(ctx, rb, 'Restarting…', function () { return restart(ctx).then(function () { ctx.changed = false; msg(ctx, 'ok', 'Server restarted.'); }); }); };
     await refresh(ctx);
     search(ctx);
+    checkJar(ctx);
   }
 
   /* ================= tabs: "Meer" group + Add-ons ================= */
