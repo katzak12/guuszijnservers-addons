@@ -57,6 +57,7 @@
     '.gg-m-name{font-size:1.02rem}',
     '.gg-m-row{background:#1d1d21;border:1px solid rgba(255,255,255,.07);transition:border-color .15s}',
     '.gg-m-row:hover{border-color:rgba(184,147,90,.45)}',
+    '.gg-click{cursor:pointer}',
     '.gg-m-row.gg-c{margin-bottom:.8rem}',
     '.gg-c-tag{border:1px solid rgba(255,255,255,.06)}',
     '.gg-c-tag.src{background:rgba(184,147,90,.12);border-color:rgba(184,147,90,.3)}',
@@ -576,7 +577,10 @@
   function bindPages(ctx, items) {
     ctx.el.querySelectorAll('.gg-m-list .gg-m-row').forEach(function (row, i) {
       var a = row.querySelector('.gg-m-name a'), it = items[i];
-      if (a && hasPage(it)) a.onclick = function (e) { if (e.metaKey || e.ctrlKey || e.button === 1) return; e.preventDefault(); openDetail(ctx, it); };
+      if (!a || !hasPage(it)) return;
+      a.onclick = function (e) { if (e.metaKey || e.ctrlKey || e.button === 1) return; e.preventDefault(); openDetail(ctx, it); };
+      var pic = row.querySelector(':scope > img, :scope > .gg-m-ph'); // the icon opens the page too
+      if (pic) { pic.classList.add('gg-click'); pic.onclick = function () { openDetail(ctx, it); }; }
     });
   }
 
