@@ -365,12 +365,20 @@
       var left = names.filter(function (f) { return !newFiles[f]; });
       if (left.length) {
         try {
-          var all = Object.assign({}, ctx.man.files, newFiles), mids = [];
-          Object.keys(all).forEach(function (f) { if (all[f].source === 'modrinth' && mids.indexOf(all[f].id) < 0) mids.push(all[f].id); });
-          var repos = [];
-          if (mids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(mids)))).forEach(function (pr) {
-            var mm = /github\.com\/([^\/]+\/[^\/#?]+)/i.exec(pr.source_url || ''); if (mm && repos.indexOf(mm[1].replace(/\.git$/, '')) < 0) repos.push(mm[1].replace(/\.git$/, ''));
+          var all = Object.assign({}, ctx.man.files, newFiles), mids = [], others = [], repos = [];
+          Object.keys(all).forEach(function (f) {
+            var m = all[f];
+            if (m.source === 'modrinth') { if (mids.indexOf(m.id) < 0) mids.push(m.id); }
+            else if ((m.source === 'hangar' || m.source === 'spigot') && others.indexOf(m) < 0) others.push(m);
           });
+          var addRepo = function (text) { var mm = /github\.com\/([\w.-]+\/[\w.-]+)/i.exec(text || ''); if (!mm) return; var r = mm[1].replace(/\.git$/, ''); if (repos.indexOf(r) < 0) repos.push(r); };
+          if (mids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(mids)))).forEach(function (pr) { addRepo(pr.source_url); });
+          // Hangar and SpigotMC keep the source link somewhere in the project data; only fetched for projects whose name matches a leftover file
+          for (var o = 0; o < others.length; o++) {
+            var om = others[o], ob = norm(om.name);
+            if (!left.some(function (f) { var fb = fileBase(f); return ob && (fb.indexOf(ob) === 0 || ob.indexOf(fb) === 0); })) continue;
+            try { addRepo(JSON.stringify(om.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(om.slug)) : await getJson(SPIGET + '/resources/' + om.slug))); } catch (e) { }
+          }
           for (var g = 0; g < repos.length && left.length; g++) {
             var rel = await getJson('https://api.github.com/repos/' + repos[g] + '/releases/latest').catch(function () { return null; });
             if (!rel) continue;
