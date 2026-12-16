@@ -503,10 +503,35 @@
     var cmd = (def.run && def.run.command) || '';
     return { build: data.build ? String(data.build.value) : '', jar: (/-jar\s+(\S+)/.exec(cmd) || [])[1] || 'paper.jar' };
   }
+  // The PufferPanel setting can be stale (jar swapped by hand), so the real Minecraft version + build come from the
+  // jar itself: its sha256 is matched against PaperMC's build checksums. Cached in the manifest until the jar changes.
+  async function realPaperVersion(ctx) {
+    var cur = jarInfo(ctx), root = (await listDir(ctx.id, '')) || [];
+    var jf = root.filter(function (f) { return f.name === cur.jar; })[0];
+    if (!jf) return null;
+    var c = ctx.man.jar;
+    if (c && c.size === jf.size && c.mtime === jf.modifyTime) return c;
+    var dirs = ((await listDir(ctx.id, 'versions')) || []).filter(function (f) { return !f.isFile && /^\d/.test(f.name); }).map(function (f) { return f.name; });
+    if (ctx.info.mc && dirs.indexOf(ctx.info.mc) < 0) dirs.push(ctx.info.mc);
+    dirs.sort(function (a, b) { return newer(a, b) ? -1 : newer(b, a) ? 1 : 0; });
+    var sha = hex(await crypto.subtle.digest('SHA-256', await (await getBlob(ctx.id, cur.jar)).arrayBuffer()));
+    var res = { size: jf.size, mtime: jf.modifyTime, mc: '', build: '' };
+    for (var i = 0; i < dirs.length && !res.mc; i++) {
+      try {
+        var builds = await getJson('https://fill.papermc.io/v3/projects/paper/versions/' + encodeURIComponent(dirs[i]) + '/builds');
+        var hit = builds.filter(function (b) { var d = b.downloads && b.downloads['server:default']; return d && d.checksums && d.checksums.sha256 === sha; })[0];
+        if (hit) { res.mc = dirs[i]; res.build = String(hit.id); }
+      } catch (e) { }
+    }
+    ctx.man.jar = res;
+    saveMan(ctx).catch(function () { });
+    return res;
+  }
   async function checkJar(ctx) {
     var box = ctx.el.querySelector('.gg-m-jar');
     if (!box || ctx.info.label !== 'Paper' || !ctx.info.mc) return;
     var cur = jarInfo(ctx), builds;
+    if (ctx.realJar && ctx.realJar.build) cur.build = ctx.realJar.build;
     try { builds = await getJson('https://fill.papermc.io/v3/projects/paper/versions/' + encodeURIComponent(ctx.info.mc) + '/builds'); }
     catch (e) { box.innerHTML = '<div class="gg-m-sub">Server jar: could not check PaperMC (' + esc(e.message) + ')</div>'; return; }
     var newest = builds.filter(function (b) { return b.channel === 'STABLE'; })[0] || builds[0];
@@ -535,10 +560,13 @@
     var def = await (await api('/servers/' + ctx.id + '/definition')).json();
     if (def.data && def.data.build) {
       def.data.build.value = def.data.build.type === 'integer' ? build.id : String(build.id);
+      // keep the Minecraft version in the settings in line with the jar, so a later reinstall cannot downgrade the world
+      if (def.data.version && String(def.data.version.value) !== ctx.info.mc) def.data.version.value = ctx.info.mc;
       var w = await api('/servers/' + ctx.id + '/definition', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(def) });
       if (!w.ok) msg(ctx, 'err', 'Jar updated, but the build number in the server settings could not be saved (' + w.status + ').');
       ctx.info.def = def;
     }
+    ctx.man.jar = null; ctx.realJar = { mc: ctx.info.mc, build: String(build.id) };
     ctx.changed = true;
     msg(ctx, 'ok', 'Server jar updated to Paper ' + ctx.info.mc + ' build ' + build.id + '. The old jar is kept as ' + backupName + '.');
   }
@@ -827,6 +855,19 @@
     var rb = panel.querySelector('.gg-m-banner button');
     rb.onclick = function () { busy(ctx, rb, 'Restarting…', function () { return restart(ctx).then(function () { ctx.changed = false; msg(ctx, 'ok', 'Server restarted.'); }); }); };
     await refresh(ctx);
+    if (info.label === 'Paper') {
+      var sub = panel.querySelector('.gg-m-sub');
+      try {
+        var real = await realPaperVersion(ctx);
+        if (real && real.mc) {
+          ctx.realJar = real;
+          if (real.mc !== info.mc) {
+            info.mc = real.mc;
+            sub.textContent = 'Detected: Paper ' + real.mc + ' (from ' + jarInfo(ctx).jar + '; the panel setting still says ' + (((info.def.data || {}).version || {}).value || '?') + ') · files go to /' + info.dir;
+          }
+        }
+      } catch (e) { }
+    }
     search(ctx);
     checkJar(ctx);
   }
