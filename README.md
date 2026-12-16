@@ -25,13 +25,14 @@ Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game se
 
 | File | Purpose |
 |---|---|
-| `panel.js` | The add-on script loaded into every panel page |
+| `panel.js` | The add-on script (readable source) |
+| `panel.min.js` | Minified build that is served (about 22 KB gzipped) |
 | `nginx/advanced-config.conf` | Nginx Proxy Manager snippet that injects the script and loading screen and serves `/gg/panel.js` |
 | `scripts/paper-download` | Install-step helper that downloads Paper through PaperMC's current download API |
 
 ## Install
 
-1. Copy `panel.js` to Nginx Proxy Manager's data volume as `data/gg/panel.js`.
+1. Copy `panel.min.js` (built from `panel.js` with `npx terser panel.js -c -m -o panel.min.js`) to Nginx Proxy Manager's data volume as `data/gg/panel.js`.
 2. Add the contents of `nginx/advanced-config.conf` to the proxy host of the panel (Advanced tab).
 3. Reload the panel.
 
