@@ -373,10 +373,9 @@
           });
           var addRepo = function (text) { var mm = /github\.com\/([\w.-]+\/[\w.-]+)/i.exec(text || ''); if (!mm) return; var r = mm[1].replace(/\.git$/, ''); if (repos.indexOf(r) < 0) repos.push(r); };
           if (mids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(mids)))).forEach(function (pr) { addRepo(pr.source_url); });
-          // Hangar and SpigotMC keep the source link somewhere in the project data; only fetched for projects whose name matches a leftover file
+          // Hangar and SpigotMC keep the source link somewhere in the project data (only runs while unknown files are left, once per file)
           for (var o = 0; o < others.length; o++) {
-            var om = others[o], ob = norm(om.name);
-            if (!left.some(function (f) { var fb = fileBase(f); return ob && (fb.indexOf(ob) === 0 || ob.indexOf(fb) === 0); })) continue;
+            var om = others[o];
             try { addRepo(JSON.stringify(om.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(om.slug)) : await getJson(SPIGET + '/resources/' + om.slug))); } catch (e) { }
           }
           for (var g = 0; g < repos.length && left.length; g++) {
