@@ -4,13 +4,15 @@ Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game se
 
 ## What it adds
 
-- **Add-ons tab** on every Minecraft server (admins only)
+- **Add-ons tab** on Minecraft and Terraria (tModLoader) servers (admins only)
   - Detects the server type and Minecraft version (Paper, Purpur, Spigot, Velocity, BungeeCord, Sponge, hybrids; Fabric/Forge/NeoForge/Quilt are detected, mod support is in progress).
   - Search and install plugins from Modrinth, Hangar and SpigotMC (via Spiget), with required dependencies.
   - Recognises plugins that were added by hand (by file hash, or by the name and version in the jar) so they can be updated too.
   - Categories and sorting like Modrinth, endless scrolling, and project pages inside the panel (descriptions are sanitized).
   - Plugin add-ons from GitHub releases and dev builds from Jenkins (EssentialsX) are followed too.
   - Installed list with update check, enable/disable and remove.
+  - Mods for Fabric, Quilt, Forge and NeoForge servers (server-side mods only), and Modrinth modpacks (.mrpack) with update, reinstall and automatic skipping of client-only mods.
+  - Terraria (tModLoader): list .tmod mods with name and version, enable/disable (enabled.json), remove with backup, upload.
   - Every update or removal first keeps a copy in `plugins/.gg-backup`.
   - Server jar updates for Paper: newer builds of the same Minecraft version, with changelog and a backup of the old jar (no reinstall, so settings stay).
   - "Restart now" prompt after changes while the server is running.
