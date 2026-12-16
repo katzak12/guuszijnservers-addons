@@ -760,7 +760,6 @@
       var used = servers.map(function (x) { return +x.port; }), port = 25565; while (used.indexOf(port) >= 0) port++;
       list.innerHTML = '<div class="gg-m-row gg-c">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') + '<div class="gg-c-main"><div class="gg-c-title">' + esc(it.name) + '</div><div class="gg-c-desc">' + esc(it.desc || '') + '</div>' +
         '<div class="gg-form"><label>Pack version<select data-f="ver">' + vs.slice(0, 30).map(function (v, i) { return '<option value="' + i + '">' + esc(v.version_number) + ' · ' + esc(v.loaders.filter(function (l) { return LOADER_TPL[l]; }).map(loaderName).join('/')) + ' · MC ' + esc(v.game_versions.join(', ')) + '</option>'; }).join('') + '</select></label>' +
-        '<label>Server name<input data-f="name" value="' + esc(it.name).slice(0, 40) + '"></label>' +
         '<label>Memory (MB)<input data-f="mem" type="number" min="1024" step="512" value="4096"></label>' +
         '<label>Port<input data-f="port" type="number" value="' + port + '"></label>' +
         '<label class="gg-check"><input data-f="eula" type="checkbox"> I accept the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">Minecraft EULA</a></label>' +
@@ -769,7 +768,7 @@
       var f = function (k) { return list.querySelector('[data-f=' + k + ']'); };
       list.querySelector('[data-go]').onclick = function () {
         var go = this; go.disabled = true; box.dataset.busy = 1;
-        create(it, vs[+f('ver').value], f('name').value.trim() || it.name, +f('mem').value || 4096, +f('port').value || port, f('eula').checked)
+        create(it, vs[+f('ver').value], wizName || it.name, +f('mem').value || 4096, +f('port').value || port, f('eula').checked)
           .catch(function (e) { msg({ el: card }, 'err', e.message); go.disabled = false; })
           .then(function () { delete box.dataset.busy; });
       };
@@ -818,6 +817,13 @@
     }
     find();
   }
+  // the name typed in the wizard's first step; that input is gone from the page by the template step
+  var wizName = '';
+  document.addEventListener('input', function (e) {
+    if (location.pathname !== '/servers/new' || e.target.closest('.gg-modal')) return;
+    var l = e.target.closest('.input-field'); l = l && l.querySelector('label');
+    if (l && /server ?na(me|am)/i.test(l.textContent)) wizName = e.target.value.trim();
+  }, true);
   function addPackButton() {
     if (location.pathname !== '/servers/new') return;
     var list = document.querySelector('.select-template .list');
