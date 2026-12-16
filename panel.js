@@ -684,7 +684,12 @@
     el.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + line + ' <span class="gg-m-sub">checking for updates…</span></div></div>';
     try {
       var v = await packVersion(pk, ctx.info);
-      if (v.id === pk.versionId || (pk.published && v.date_published <= pk.published)) { el.innerHTML = '<div class="gg-m-jarline">' + line + ' <span class="gg-m-badge">up to date</span></div>'; return; }
+      if (v.id === pk.versionId || (pk.published && v.date_published <= pk.published)) {
+        el.innerHTML = '<div class="gg-m-jarline">' + line + ' <span class="gg-m-badge">up to date</span><button class="gg-m-btn" data-repack title="Download the pack again and repair missing or changed files">Reinstall</button></div>';
+        var rb = el.querySelector('[data-repack]');
+        rb.onclick = function () { busy(ctx, rb, 'Reinstalling…', function () { return installPack(ctx, pk); }).then(function () { showPack(ctx); }); };
+        return;
+      }
       el.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + line + ' → <b>' + esc(v.version_number) + '</b> available <span class="gg-m-sub">(' + ago(v.date_published) + ')</span><button class="gg-m-btn gold" data-pack>Update modpack</button></div></div>';
       var b = el.querySelector('[data-pack]');
       b.onclick = function () { busy(ctx, b, 'Updating…', function () { return installPack(ctx, pk); }).then(function () { showPack(ctx); }); };
