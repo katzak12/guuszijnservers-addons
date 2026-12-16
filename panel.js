@@ -625,6 +625,22 @@
     if (!idx) throw new Error('This is not a valid Modrinth modpack.');
     var index = JSON.parse(new TextDecoder().decode(await zipRead(buf, idx)));
     var files = (index.files || []).filter(function (x) { return !(x.env && x.env.server === 'unsupported') && safePath(x.path); });
+    // Packs often do not mark client-only mods; ask Modrinth which projects cannot run on a server and skip those.
+    var skipped = [];
+    try {
+      var sha = files.map(function (x) { return x.hashes && x.hashes.sha1; }).filter(Boolean);
+      if (sha.length) {
+        var vf = await (await fetch('https://api.modrinth.com/v2/version_files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: sha, algorithm: 'sha1' }) })).json();
+        var pids = Object.keys(vf).map(function (k) { return vf[k].project_id; }).filter(function (x, n, all) { return all.indexOf(x) === n; });
+        var side = {};
+        for (var c = 0; c < pids.length; c += 100) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(pids.slice(c, c + 100))))).forEach(function (pr) { side[pr.id] = pr; });
+        files = files.filter(function (x) {
+          var hv = x.hashes && vf[x.hashes.sha1], pr = hv && side[hv.project_id];
+          if (pr && pr.server_side === 'unsupported') { skipped.push(pr.title); return false; }
+          return true;
+        });
+      }
+    } catch (e) { }
     var made = {}, done = 0, failed = [], queue = files.slice();
     async function worker() {
       while (queue.length) {
@@ -654,6 +670,7 @@
     await saveMan(ctx);
     ctx.changed = true;
     msg(ctx, 'ok', 'Installed modpack ' + it.name + ' ' + v.version_number + ' (' + (files.length - failed.length) + ' files' + (gone.length ? ', ' + gone.length + ' old mods moved to mods/.gg-backup' : '') + ').');
+    if (skipped.length) msg(ctx, 'ok', 'Skipped client-only mods (they do not run on a server): ' + skipped.join(', '));
     if (failed.length) msg(ctx, 'err', 'Could not download: ' + failed.slice(0, 8).join(', ') + (failed.length > 8 ? ' and ' + (failed.length - 8) + ' more' : ''));
     var loader = needs['fabric-loader'] || needs['quilt-loader'] || needs.forge || needs.neoforge;
     if (loader) msg(ctx, 'ok', 'This pack was made for ' + ctx.info.label + ' loader ' + loader + '.');
