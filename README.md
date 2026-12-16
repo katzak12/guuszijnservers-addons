@@ -8,6 +8,8 @@ Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game se
   - Detects the server type and Minecraft version (Paper, Purpur, Spigot, Velocity, BungeeCord, Sponge, hybrids; Fabric/Forge/NeoForge/Quilt are detected, mod support is in progress).
   - Search and install plugins from Modrinth, Hangar and SpigotMC (via Spiget), with required dependencies.
   - Recognises plugins that were added by hand (by file hash, or by the name and version in the jar) so they can be updated too.
+  - Categories and sorting like Modrinth, endless scrolling, and project pages inside the panel (descriptions are sanitized).
+  - Plugin add-ons from GitHub releases and dev builds from Jenkins (EssentialsX) are followed too.
   - Installed list with update check, enable/disable and remove.
   - Every update or removal first keeps a copy in `plugins/.gg-backup`.
   - "Restart now" prompt after changes while the server is running.

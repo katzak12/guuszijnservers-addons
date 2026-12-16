@@ -6,6 +6,8 @@
   var css = document.createElement('style');
   css.textContent = [
     '.tab-buttons .gg-verborgen{display:none!important}',
+    'main.main:has(> .serverview){width:100%!important;max-width:1400px!important}',
+    'main.main > .serverview{width:100%!important}',
     '.gg-meer-icon::before{content:"\\F01D8";font-family:"Material Design Icons"}',
     '.gg-addons-icon::before{content:"\\F0431";font-family:"Material Design Icons"}',
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
@@ -50,6 +52,15 @@
     '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
     '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
     '.gg-m-more{display:flex;justify-content:center;padding:.5rem 0 1rem}',
+    '.gg-m-dhead{display:flex;gap:1rem;align-items:center;margin:1rem 0 1.2rem}',
+    '.gg-m-dhead img,.gg-m-dhead .gg-m-ph{width:64px;height:64px;border-radius:12px;object-fit:cover}',
+    '.gg-m-sub a,.gg-m-body a{color:#c9a46a}',
+    '.gg-m-body{line-height:1.6;color:#d8d3ca;overflow-wrap:anywhere;max-width:900px}',
+    '.gg-m-body img{max-width:100%;height:auto;border-radius:8px}',
+    '.gg-m-body pre{background:#0f0f10;padding:.8rem;border-radius:8px;overflow:auto}',
+    '.gg-m-body code{background:#0f0f10;padding:.1rem .3rem;border-radius:4px}',
+    '.gg-m-body h3,.gg-m-body h4,.gg-m-body h5{margin:1.4rem 0 .5rem;color:#ece7de}',
+    '.gg-m-body table{border-collapse:collapse}.gg-m-body td,.gg-m-body th{border:1px solid rgba(255,255,255,.1);padding:.3rem .5rem}',
     '@media (max-width:600px){.gg-m-row{flex-wrap:wrap}.gg-m-act{width:100%;justify-content:flex-start}}'
   ].join('');
   document.head.appendChild(css);
@@ -98,8 +109,9 @@
 
   /* ================= sources ================= */
   var PAGE = 20;
-  async function mrSearch(q, info, sort, offset) {
+  async function mrSearch(q, info, sort, offset, cat) {
     var facets = [info.loaders.map(function (l) { return 'categories:' + l; })];
+    if (cat) facets.push(['categories:' + cat]);
     if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
     var index = sort === 'relevance' && !q ? 'downloads' : sort;
     var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
@@ -119,10 +131,13 @@
     return { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url, url: 'https://modrinth.com/' + p.project_type + '/' + p.slug };
   }
   var HANGAR_SORT = { relevance: '', downloads: '-downloads', follows: '-stars', newest: '-newest', updated: '-updated' };
-  async function hgSearch(q, info, sort, offset) {
-    if (!info.hangar) return [];
+  // Modrinth plugin categories; Hangar has fewer, so only the ones with a clear match are searched there
+  var CATEGORIES = ['adventure', 'cursed', 'decoration', 'economy', 'equipment', 'food', 'game-mechanics', 'library', 'magic', 'management', 'minigame', 'mobs', 'optimization', 'social', 'storage', 'technology', 'transportation', 'utility', 'worldgen'];
+  var HANGAR_CAT = { economy: 'economy', management: 'admin_tools', social: 'chat', minigame: 'games', 'game-mechanics': 'gameplay', worldgen: 'world_management', library: 'dev_tools' };
+  async function hgSearch(q, info, sort, offset, cat) {
+    if (!info.hangar || (cat && !HANGAR_CAT[cat])) return [];
     var s = HANGAR_SORT[sort] || (q ? '' : '-downloads');
-    var u = 'https://hangar.papermc.io/api/v1/projects?limit=' + PAGE + '&offset=' + (offset || 0) + '&q=' + encodeURIComponent(q) + '&platform=' + info.hangar + (s ? '&sort=' + s : '');
+    var u = 'https://hangar.papermc.io/api/v1/projects?limit=' + PAGE + '&offset=' + (offset || 0) + '&q=' + encodeURIComponent(q) + '&platform=' + info.hangar + (s ? '&sort=' + s : '') + (cat ? '&category=' + HANGAR_CAT[cat] : '');
     if (info.mc && !info.anyVersion) u += '&version=' + encodeURIComponent(info.mc);
     var j = await getJson(u);
     return (j.result || []).map(function (p) { return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, author: p.namespace.owner, desc: p.description, icon: p.avatarUrl, downloads: (p.stats || {}).downloads, url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug }; });
@@ -144,8 +159,8 @@
   function spItem(r) {
     return { source: 'spigot', id: 'spigot:' + r.id, slug: String(r.id), name: r.name, author: '', desc: r.tag, icon: r.icon && r.icon.url ? 'https://www.spigotmc.org/' + r.icon.url : '', downloads: r.downloads, url: 'https://www.spigotmc.org/resources/' + r.id, premium: r.premium };
   }
-  async function spSearch(q, info, sort, offset) {
-    if (!info.spigot) return [];
+  async function spSearch(q, info, sort, offset, cat) {
+    if (!info.spigot || cat) return []; // Spiget categories do not map to Modrinth's
     var qs = '?size=' + PAGE + '&page=' + (Math.floor((offset || 0) / PAGE) + 1) + '&sort=' + (SPIGET_SORT[sort] || '-downloads');
     var list = await getJson(q ? SPIGET + '/search/resources/' + encodeURIComponent(q) + qs + '&field=name' : SPIGET + '/resources' + qs);
     return (list || []).filter(function (r) { return !r.premium; }).map(spItem);
@@ -168,8 +183,37 @@
     }
     return { source: 'spigot', id: it.id, slug: it.slug, name: it.name.split(/\s[|\-–]\s/)[0], icon: it.icon, url: it.url, version: v ? v.name : (meta.version || '?'), versionId: v ? String(v.id) : '', published: v && v.releaseDate ? new Date(v.releaseDate * 1000).toISOString() : '', byName: true };
   }
-  var SOURCE_NAME = { modrinth: 'Modrinth', hangar: 'Hangar', spigot: 'SpigotMC' };
-  function latest(item, info) { return item.source === 'hangar' ? hgVersion(item.slug, info) : item.source === 'spigot' ? spVersion(item.slug) : mrVersion(item.id, info); }
+  /* GitHub releases and Jenkins builds. Their downloads go through the panel's own /gg/fetch/ proxy (Nginx Proxy Manager,
+     logged-in users only) because those sites do not allow downloads from a browser page. */
+  function fileBase(name) { return norm(String(name).replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]v?\d[\w.+-]*$/, '')); }
+  function viaProxy(path) { return path.split('/').map(function (x) { return encodeURIComponent(decodeURIComponent(x)); }).join('/'); }
+  var JENKINS = [
+    { match: /^essentialsx/, name: 'EssentialsX', base: '/gg/fetch/ender/job/EssentialsX/', page: 'https://ci.ender.zone/job/EssentialsX/' }
+  ];
+  function jenkinsFor(file) { var b = fileBase(file); return /-dev\+/i.test(file) ? JENKINS.filter(function (j) { return j.match.test(b); })[0] : null; }
+  async function ghVersion(m) {
+    var rel = await getJson('https://api.github.com/repos/' + m.repo + '/releases/latest');
+    var asset = (rel.assets || []).filter(function (a) { return fileBase(a.name) === m.base && /\.jar$/i.test(a.name); })[0];
+    if (!asset) return null;
+    return { versionId: rel.tag_name, version: rel.tag_name.replace(/^v/i, ''), published: rel.published_at || '', url: viaProxy('/gg/fetch/gh/' + m.repo + '/releases/download/' + rel.tag_name + '/' + asset.name), file: asset.name, deps: [], notes: [] };
+  }
+  async function jkVersion(m) {
+    var j = JENKINS.filter(function (x) { return x.base === m.jenkins; })[0];
+    if (!j) return null;
+    var b = await getJson(j.base + 'lastSuccessfulBuild/api/json?tree=number,timestamp,artifacts[fileName,relativePath]');
+    var art = (b.artifacts || []).filter(function (a) { return fileBase(a.fileName) === m.base; })[0];
+    if (!art) return null;
+    var ver = art.fileName.replace(/\.jar$/i, '').replace(/^.*?[-_ ](?=v?\d)/, '');
+    return { versionId: String(b.number), version: ver, published: b.timestamp ? new Date(b.timestamp).toISOString() : '', url: viaProxy(j.base + 'lastSuccessfulBuild/artifact/' + art.relativePath), file: art.fileName, deps: [], notes: [] };
+  }
+  var SOURCE_NAME = { modrinth: 'Modrinth', hangar: 'Hangar', spigot: 'SpigotMC', github: 'GitHub', jenkins: 'Jenkins' };
+  function latest(item, info) {
+    if (item.source === 'hangar') return hgVersion(item.slug, info);
+    if (item.source === 'spigot') return spVersion(item.slug);
+    if (item.source === 'github') return ghVersion(item);
+    if (item.source === 'jenkins') return jkVersion(item);
+    return mrVersion(item.id, info);
+  }
 
   /* ================= manifest + backups ================= */
   var MAN = '.gg-plugins.json';
@@ -275,13 +319,17 @@
     return null;
   }
 
-  var CHECK_VERSION = 3; // bump to re-check files that were not recognised by an older version of this script
+  var CHECK_VERSION = 4; // bump to re-check files that were not recognised by an older version of this script
   // Recognises jars that were not installed through this tab: exact hash (Modrinth, Hangar), then the name inside the jar.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
     var checked0 = ctx.man.checkedV === CHECK_VERSION ? (ctx.man.checked || {}) : {};
     var dir = ctx.info.dir;
-    var todo = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && checked0[f.name] !== f.size; });
+    var todo = ctx.files.filter(function (f) {
+      var m = ctx.man.files[f.name];
+      if (m) return jenkinsFor(f.name) && m.source !== 'jenkins'; // dev builds: follow their Jenkins job instead of releases
+      return checked0[f.name] !== f.size;
+    });
     if (!todo.length) return 0;
     ctx.identifying = true;
     var newFiles = {}, newChecked = {}, found = 0, failed = [];
@@ -308,8 +356,34 @@
         if (p) hit = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id, published: v.date_published || '' };
         var guess = it.meta ? it.meta.name : file.replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]?v?\d.*$/, '').replace(/[-_](paper|bukkit|spigot)$/i, '');
         if (!hit && ctx.info.hangar) { try { hit = await hangarByHash(guess, it.sha256, ctx.info); } catch (e) { } }
+        var jk = jenkinsFor(file);
+        if (jk) hit = { source: 'jenkins', id: 'jenkins:' + jk.base + fileBase(file), jenkins: jk.base, base: fileBase(file), name: it.meta ? it.meta.name : jk.name, icon: (ctx.man.files[file] || {}).icon || '', url: jk.page, version: file.replace(/\.jar(\.disabled)?$/i, '').replace(/^.*?[-_ ](?=v?\d)/, ''), versionId: '', published: '', byName: true };
         if (!hit && it.meta) hit = await matchByName(it.meta, ctx.info);
         if (hit) { newFiles[file] = hit; found++; } else newChecked[file] = (todo.filter(function (x) { return x.name === file; })[0] || {}).size;
+      }
+      // Files still unknown: look in the GitHub releases of plugins we do know (add-ons such as InvSee++_Give ship there).
+      var left = names.filter(function (f) { return !newFiles[f]; });
+      if (left.length) {
+        try {
+          var all = Object.assign({}, ctx.man.files, newFiles), mids = [];
+          Object.keys(all).forEach(function (f) { if (all[f].source === 'modrinth' && mids.indexOf(all[f].id) < 0) mids.push(all[f].id); });
+          var repos = [];
+          if (mids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(mids)))).forEach(function (pr) {
+            var mm = /github\.com\/([^\/]+\/[^\/#?]+)/i.exec(pr.source_url || ''); if (mm && repos.indexOf(mm[1].replace(/\.git$/, '')) < 0) repos.push(mm[1].replace(/\.git$/, ''));
+          });
+          for (var g = 0; g < repos.length && left.length; g++) {
+            var rel = await getJson('https://api.github.com/repos/' + repos[g] + '/releases/latest').catch(function () { return null; });
+            if (!rel) continue;
+            left = left.filter(function (f) {
+              var a = (rel.assets || []).filter(function (x) { return /\.jar$/i.test(x.name) && fileBase(x.name) === fileBase(f); })[0];
+              if (!a) return true;
+              var meta = info[f].meta;
+              newFiles[f] = { source: 'github', id: 'github:' + repos[g] + ':' + fileBase(f), repo: repos[g], base: fileBase(f), name: meta ? meta.name : f.replace(/\.jar(\.disabled)?$/i, ''), icon: '', url: 'https://github.com/' + repos[g], version: meta && meta.version ? meta.version : '?', versionId: '', published: '', byName: true };
+              delete newChecked[f]; found++;
+              return false;
+            });
+          }
+        } catch (e) { }
       }
       if (ctx.man.checkedV !== CHECK_VERSION) { ctx.man.checked = {}; ctx.man.checkedV = CHECK_VERSION; }
       Object.assign(ctx.man.files, newFiles);
@@ -382,6 +456,96 @@
   }
   function niceName(ctx, file) { var m = ctx.man.files[file]; return m ? m.name : file.replace(/\.jar(\.disabled)?$/, ''); }
 
+  /* ================= project page inside the panel ================= */
+  // Small markdown subset -> HTML. The result always goes through sanitize() before it is shown.
+  function mdToHtml(md) {
+    var lines = String(md || '').replace(/\r/g, '').split('\n'), out = [], code = false, list = null;
+    function inline(t) {
+      return t.replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, '<img alt="$1" src="$2">')
+        .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, '<a href="$2">$1</a>')
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<b>$1</b>')
+        .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
+    }
+    function endList() { if (list) { out.push('</' + list + '>'); list = null; } }
+    lines.forEach(function (l) {
+      var m;
+      if (/^\s*```/.test(l)) { endList(); out.push(code ? '</pre>' : '<pre>'); code = !code; return; }
+      if (code) { out.push(l.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '\n'); return; }
+      if ((m = /^(#{1,6})\s+(.*)/.exec(l))) { endList(); var n = Math.min(m[1].length + 2, 6); out.push('<h' + n + '>' + inline(m[2]) + '</h' + n + '>'); return; }
+      if ((m = /^\s*[-*+]\s+(.*)/.exec(l))) { if (list !== 'ul') { endList(); out.push('<ul>'); list = 'ul'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+      if ((m = /^\s*\d+[.)]\s+(.*)/.exec(l))) { if (list !== 'ol') { endList(); out.push('<ol>'); list = 'ol'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+      if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { endList(); out.push('<hr>'); return; }
+      if (!l.trim()) { endList(); return; }
+      endList(); out.push('<p>' + inline(l) + '</p>');
+    });
+    endList(); if (code) out.push('</pre>');
+    return out.join('\n');
+  }
+  // Whitelist sanitizer: descriptions come from other sites, so only plain formatting, https images and links survive.
+  var SAFE_TAGS = 'P BR HR H1 H2 H3 H4 H5 H6 UL OL LI A IMG B STRONG I EM U CODE PRE BLOCKQUOTE TABLE THEAD TBODY TR TD TH SPAN DIV CENTER DETAILS SUMMARY DEL S SUP SUB FONT'.split(' ');
+  var DROP_TAGS = 'SCRIPT STYLE IFRAME OBJECT EMBED FORM INPUT BUTTON TEXTAREA SELECT LINK META SVG MATH NOSCRIPT TEMPLATE VIDEO AUDIO'.split(' ');
+  function sanitize(html) {
+    var root = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html').body.firstChild;
+    (function walk(node) {
+      Array.prototype.slice.call(node.childNodes).forEach(function (c) {
+        if (c.nodeType === 3) return;
+        var tag = c.nodeType === 1 ? c.tagName.toUpperCase() : '';
+        if (SAFE_TAGS.indexOf(tag) < 0) {
+          if (tag && DROP_TAGS.indexOf(tag) < 0) { walk(c); while (c.firstChild) node.insertBefore(c.firstChild, c); }
+          node.removeChild(c); return;
+        }
+        var href = c.getAttribute('href'), src = c.getAttribute('src'), alt = c.getAttribute('alt');
+        Array.prototype.slice.call(c.attributes).forEach(function (a) { c.removeAttribute(a.name); });
+        if (tag === 'A' && href && /^https?:\/\//i.test(href)) { c.setAttribute('href', href); c.setAttribute('target', '_blank'); c.setAttribute('rel', 'noopener noreferrer'); }
+        if (tag === 'IMG') {
+          if (!src || !/^https:\/\//i.test(src)) { node.removeChild(c); return; }
+          c.setAttribute('src', src); c.setAttribute('loading', 'lazy'); c.setAttribute('referrerpolicy', 'no-referrer'); if (alt) c.setAttribute('alt', alt);
+        }
+        walk(c);
+      });
+    })(root);
+    return root.innerHTML;
+  }
+  async function projectBody(it) {
+    if (it.source === 'modrinth') return mdToHtml((await getJson('https://api.modrinth.com/v2/project/' + it.id)).body);
+    if (it.source === 'hangar') { var r = await fetch('https://hangar.papermc.io/api/v1/pages/main/' + encodeURIComponent(it.slug)); return r.ok ? mdToHtml(await r.text()) : ''; }
+    if (it.source === 'spigot') { var res = await getJson(SPIGET + '/resources/' + it.slug); try { return new TextDecoder().decode(Uint8Array.from(atob(res.description || ''), function (ch) { return ch.charCodeAt(0); })); } catch (e) { return ''; } }
+    return '';
+  }
+  function hasPage(it) { return it && (it.source === 'modrinth' || it.source === 'hangar' || it.source === 'spigot'); }
+  async function openDetail(ctx, it) {
+    var list = ctx.el.querySelector('.gg-m-list'), box = ctx.el.querySelector('.gg-m-detail'), bar = ctx.el.querySelector('.gg-m-bar');
+    ctx.scrollBack = window.scrollY;
+    list.style.display = 'none'; bar.style.display = 'none'; box.style.display = '';
+    var installed = Object.keys(ctx.man.files).some(function (f) { return ctx.man.files[f].id === it.id; });
+    box.innerHTML = '<button class="gg-m-btn" data-back>← Back</button>' +
+      '<div class="gg-m-dhead">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') +
+      '<div class="gg-m-info"><div class="gg-m-title">' + esc(it.name) + '</div><div class="gg-m-sub">' + esc(SOURCE_NAME[it.source]) + (it.downloads ? ' · ' + num(it.downloads) + ' downloads' : '') + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">open site</a></div></div>' +
+      (installed ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-install>Install</button>') + '</div>' +
+      '<div class="gg-m-body"><div class="gg-m-empty">Loading description…</div></div>';
+    window.scrollTo(0, ctx.el.getBoundingClientRect().top + window.scrollY - 80);
+    box.querySelector('[data-back]').onclick = function () { closeDetail(ctx); };
+    var ib = box.querySelector('[data-install]');
+    if (ib) ib.onclick = function () { busy(ctx, ib, 'Installing…', function () { return install(ctx, it); }).then(function () { ib.textContent = 'Installed'; ib.disabled = true; ib.className = 'gg-m-btn'; }); };
+    var body = box.querySelector('.gg-m-body');
+    try { var html = sanitize(await projectBody(it)); body.innerHTML = html || '<div class="gg-m-empty">No description.</div>'; }
+    catch (e) { body.innerHTML = '<div class="gg-m-empty">Could not load the description: ' + esc(e.message) + '</div>'; }
+  }
+  function closeDetail(ctx) {
+    var box = ctx.el.querySelector('.gg-m-detail');
+    box.style.display = 'none'; box.innerHTML = '';
+    ctx.el.querySelector('.gg-m-list').style.display = '';
+    if (ctx.view === 'browse') ctx.el.querySelector('.gg-m-bar').style.display = '';
+    window.scrollTo(0, ctx.scrollBack || 0);
+  }
+  function bindPages(ctx, items) {
+    ctx.el.querySelectorAll('.gg-m-list .gg-m-row').forEach(function (row, i) {
+      var a = row.querySelector('.gg-m-name a'), it = items[i];
+      if (a && hasPage(it)) a.onclick = function (e) { if (e.metaKey || e.ctrlKey || e.button === 1) return; e.preventDefault(); openDetail(ctx, it); };
+    });
+  }
+
   /* ================= UI ================= */
   function msg(ctx, cls, text) {
     var box = ctx.el.querySelector('.gg-m-msg');
@@ -428,6 +592,7 @@
     list.querySelectorAll('button[data-i]').forEach(function (b) {
       b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
     });
+    bindPages(ctx, ctx.results);
     if (ctx.hasMore) {
       var more = document.createElement('div');
       more.className = 'gg-m-more';
@@ -446,7 +611,7 @@
     if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
     list.innerHTML = ctx.files.map(function (f, i) {
       var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
-      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + SOURCE_NAME[m.source] + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth, Hangar or SpigotMC · ') + f.name };
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + SOURCE_NAME[m.source] + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth, Hangar, SpigotMC or GitHub · ') + f.name };
       var upd = m && ctx.updates[f.name];
       var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
       var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
@@ -454,6 +619,7 @@
         '<button class="gg-m-btn red" data-a="rem" data-i="' + i + '">Remove</button>';
       return rowHtml(it, acts, badge);
     }).join('');
+    bindPages(ctx, ctx.files.map(function (f) { return ctx.man.files[f.name]; }));
     list.querySelectorAll('button[data-a]').forEach(function (b) {
       var f = ctx.files[+b.dataset.i].name;
       b.onclick = function () {
@@ -472,15 +638,16 @@
     var q = bar.querySelector('input').value.trim();
     var src = bar.querySelector('.gg-m-src').value;
     var sort = bar.querySelector('.gg-m-sort').value;
+    var cat = bar.querySelector('.gg-m-cat').value;
     if (more) { if (ctx.loadingMore || !ctx.hasMore) return; ctx.loadingMore = true; }
     else { ctx.results = null; ctx.seenKeys = {}; ctx.offset = 0; ctx.hasMore = false; renderResults(ctx); }
     var token = more ? ctx.searchToken : (ctx.searchToken = {});
     var off = ctx.offset;
     var want = function (x) { return src === 'all' || src === x; };
     var parts = await Promise.all([
-      want('modrinth') ? mrSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
-      want('hangar') ? hgSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; }) : [],
-      want('spigot') ? spSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : []
+      want('modrinth') ? mrSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
+      want('hangar') ? hgSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; }) : [],
+      want('spigot') ? spSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : []
     ]);
     ctx.loadingMore = false;
     if (token !== ctx.searchToken) return;
@@ -529,9 +696,10 @@
       '<div class="gg-m-msg"></div>' +
       '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
       '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…">' +
+      '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + c.replace(/-/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); }).replace('Worldgen', 'World generation') + '</option>'; }).join('') + '</select>' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
       '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + '</select></div>' +
-      '<div class="gg-m-list"></div></div>';
+      '<div class="gg-m-list"></div><div class="gg-m-detail" style="display:none"></div></div>';
     var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], updates: {}, view: 'browse', results: null, changed: false };
     panel.ggCtx = ctx;
     var bar = panel.querySelector('.gg-m-bar'), timer;
@@ -540,6 +708,7 @@
     panel.querySelectorAll('.gg-m-views button').forEach(function (b) {
       b.onclick = function () {
         ctx.view = b.dataset.v;
+        var d = panel.querySelector('.gg-m-detail'); d.style.display = 'none'; d.innerHTML = ''; panel.querySelector('.gg-m-list').style.display = '';
         panel.querySelectorAll('.gg-m-views button').forEach(function (x) { x.classList.toggle('on', x === b); });
         bar.style.display = ctx.view === 'browse' ? '' : 'none';
         refresh(ctx);
