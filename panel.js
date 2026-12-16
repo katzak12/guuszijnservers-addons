@@ -724,14 +724,33 @@
     document.body.appendChild(box);
     var card = box.querySelector('.gg-modal-card'), list = card.querySelector('.gg-m-list'), info = { kind: 'mods', loaders: ['fabric', 'forge', 'neoforge', 'quilt'], mc: '', anyVersion: true }, results = [], timer;
     box.querySelector('[data-close]').onclick = function () { if (!box.dataset.busy) box.remove(); };
-    async function find() {
-      list.innerHTML = '<div class="gg-m-empty">Loading…</div>';
-      try { results = await mrSearch(card.querySelector('input').value.trim(), info, card.querySelector('.gg-m-sort').value, 0, '', true); } catch (e) { list.innerHTML = '<div class="gg-m-empty">' + esc(e.message) + '</div>'; return; }
-      list.innerHTML = results.map(function (it, i) { return cardHtml(it, '<button class="gg-m-btn gold" data-i="' + i + '">Choose</button>'); }).join('') || '<div class="gg-m-empty">Nothing found.</div>';
+    var offset = 0, loading = false, more = false, token = 0;
+    // more=true appends the next page; the end of the list scrolling into view loads it automatically
+    async function find(next) {
+      if (next && (loading || !more)) return;
+      var my = next ? token : ++token;
+      if (!next) { offset = 0; results = []; list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; }
+      loading = true;
+      var page;
+      try { page = await mrSearch(card.querySelector('input').value.trim(), info, card.querySelector('.gg-m-sort').value, offset, '', true); }
+      catch (e) { loading = false; if (!next) list.innerHTML = '<div class="gg-m-empty">' + esc(e.message) + '</div>'; return; }
+      loading = false;
+      if (my !== token) return;
+      var start = results.length;
+      results = results.concat(page); offset += PAGE; more = page.length === PAGE;
+      if (!next) list.innerHTML = '';
+      var old = list.querySelector('.gg-m-more'); if (old) old.remove();
+      list.insertAdjacentHTML('beforeend', page.map(function (it, i) { return cardHtml(it, '<button class="gg-m-btn gold" data-i="' + (start + i) + '">Choose</button>'); }).join('') || (start ? '' : '<div class="gg-m-empty">Nothing found.</div>'));
       list.querySelectorAll('[data-i]').forEach(function (b) { b.onclick = function () { choose(results[+b.dataset.i]); }; });
+      if (more) {
+        var m = document.createElement('div'); m.className = 'gg-m-more'; m.innerHTML = '<button class="gg-m-btn">Load more</button>';
+        m.querySelector('button').onclick = function () { find(true); };
+        list.appendChild(m);
+        if (window.IntersectionObserver) { var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { io.disconnect(); find(true); } }, { root: box, rootMargin: '300px' }); io.observe(m); }
+      }
     }
-    card.querySelector('input').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 350); };
-    card.querySelector('.gg-m-sort').onchange = find;
+    card.querySelector('input').oninput = function () { clearTimeout(timer); timer = setTimeout(function () { find(); }, 350); };
+    card.querySelector('.gg-m-sort').onchange = function () { find(); };
     async function choose(it) {
       card.querySelector('.gg-m-bar').style.display = 'none';
       list.innerHTML = '<div class="gg-m-empty">Reading ' + esc(it.name) + '…</div>';
