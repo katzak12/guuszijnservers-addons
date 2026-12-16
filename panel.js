@@ -49,6 +49,7 @@
     '.gg-m-btn.red:hover{border-color:#ff8a80;color:#ff8a80}',
     '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
     '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
+    '.gg-m-more{display:flex;justify-content:center;padding:.5rem 0 1rem}',
     '@media (max-width:600px){.gg-m-row{flex-wrap:wrap}.gg-m-act{width:100%;justify-content:flex-start}}'
   ].join('');
   document.head.appendChild(css);
@@ -94,10 +95,12 @@
   }
 
   /* ================= sources ================= */
-  async function mrSearch(q, info) {
+  var PAGE = 20;
+  async function mrSearch(q, info, sort, offset) {
     var facets = [info.loaders.map(function (l) { return 'categories:' + l; })];
     if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
-    var j = await getJson('https://api.modrinth.com/v2/search?limit=20&index=' + (q ? 'relevance' : 'downloads') + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
+    var index = sort === 'relevance' && !q ? 'downloads' : sort;
+    var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
     return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
   }
   async function mrVersion(pid, info) {
@@ -113,9 +116,11 @@
     var p = await getJson('https://api.modrinth.com/v2/project/' + pid);
     return { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url, url: 'https://modrinth.com/' + p.project_type + '/' + p.slug };
   }
-  async function hgSearch(q, info) {
+  var HANGAR_SORT = { relevance: '', downloads: '-downloads', follows: '-stars', newest: '-newest', updated: '-updated' };
+  async function hgSearch(q, info, sort, offset) {
     if (!info.hangar) return [];
-    var u = 'https://hangar.papermc.io/api/v1/projects?limit=20&q=' + encodeURIComponent(q) + '&platform=' + info.hangar;
+    var s = HANGAR_SORT[sort] || (q ? '' : '-downloads');
+    var u = 'https://hangar.papermc.io/api/v1/projects?limit=' + PAGE + '&offset=' + (offset || 0) + '&q=' + encodeURIComponent(q) + '&platform=' + info.hangar + (s ? '&sort=' + s : '');
     if (info.mc && !info.anyVersion) u += '&version=' + encodeURIComponent(info.mc);
     var j = await getJson(u);
     return (j.result || []).map(function (p) { return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, author: p.namespace.owner, desc: p.description, icon: p.avatarUrl, downloads: (p.stats || {}).downloads, url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug }; });
@@ -144,6 +149,65 @@
     await mkdir(ctx.id, dir + '/.gg-backup');
     var ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     await putFile(ctx.id, dir + '/.gg-backup/' + ts + '_' + file, await getBlob(ctx.id, dir + '/' + file));
+  }
+
+  /* ================= recognise files added by hand ================= */
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return x.toString(16).padStart(2, '0'); }).join(''); }
+  async function hashes(blob) {
+    var buf = await blob.arrayBuffer();
+    return { sha1: hex(await crypto.subtle.digest('SHA-1', buf)), sha256: hex(await crypto.subtle.digest('SHA-256', buf)) };
+  }
+  async function hangarByHash(file, sha, info) {
+    var guess = file.replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]?v?\d.*$/, '').replace(/[-_](paper|bukkit|spigot)$/i, '');
+    if (guess.length < 2) return null;
+    var j = await getJson('https://hangar.papermc.io/api/v1/projects?limit=3&q=' + encodeURIComponent(guess) + '&platform=' + info.hangar);
+    for (var a = 0; a < (j.result || []).length; a++) {
+      var p = j.result[a];
+      var vs = await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(p.namespace.slug) + '/versions?limit=25&platform=' + info.hangar);
+      for (var b = 0; b < (vs.result || []).length; b++) {
+        var v = vs.result[b], d = (v.downloads || {})[info.hangar];
+        if (d && d.fileInfo && d.fileInfo.sha256Hash === sha) {
+          return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, icon: p.avatarUrl || '', url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug, version: v.name, versionId: v.name };
+        }
+      }
+    }
+    return null;
+  }
+  // Looks up unknown jars by hash (Modrinth) or by name + sha256 (Hangar). Unrecognised files are remembered by size so they are not hashed again.
+  async function identify(ctx) {
+    if (ctx.identifying) return 0;
+    ctx.man.checked = ctx.man.checked || {};
+    var dir = ctx.info.dir;
+    var todo = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && ctx.man.checked[f.name] !== f.size; });
+    if (!todo.length) return 0;
+    ctx.identifying = true;
+    var found = 0;
+    try {
+      var hs = {};
+      for (var i = 0; i < todo.length; i++) hs[todo[i].name] = await hashes(await getBlob(ctx.id, dir + '/' + todo[i].name));
+      var mr = {}, projs = {};
+      try {
+        var r = await fetch('https://api.modrinth.com/v2/version_files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: Object.keys(hs).map(function (k) { return hs[k].sha1; }), algorithm: 'sha1' }) });
+        if (r.ok) mr = await r.json();
+        var pids = Object.keys(mr).map(function (k) { return mr[k].project_id; }).filter(function (x, n, all) { return all.indexOf(x) === n; });
+        if (pids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(pids)))).forEach(function (p) { projs[p.id] = p; });
+      } catch (e) { }
+      for (var k = 0; k < todo.length; k++) {
+        var f = todo[k], h = hs[f.name], v = mr[h.sha1], p = v && projs[v.project_id];
+        if (p) {
+          ctx.man.files[f.name] = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id };
+          found++; continue;
+        }
+        var hit = null;
+        if (ctx.info.hangar) { try { hit = await hangarByHash(f.name, h.sha256, ctx.info); } catch (e) { } }
+        if (hit) { ctx.man.files[f.name] = hit; found++; continue; }
+        ctx.man.checked[f.name] = f.size;
+      }
+      await saveMan(ctx);
+      if (found) msg(ctx, 'ok', 'Recognised ' + found + ' file' + (found > 1 ? 's' : '') + ' that ' + (found > 1 ? 'were' : 'was') + ' added by hand; they can now be updated here.');
+    } catch (e) { msg(ctx, 'err', 'Could not check files added by hand: ' + e.message); }
+    ctx.identifying = false;
+    return found;
   }
 
   /* ================= actions ================= */
@@ -235,6 +299,9 @@
     banner.style.display = ctx.changed && st.running ? 'flex' : 'none';
     ctx.el.querySelector('[data-v=installed]').textContent = 'Installed (' + ctx.files.length + ')';
     if (ctx.view === 'installed') renderInstalled(ctx); else renderResults(ctx);
+    if (await identify(ctx)) {
+      if (ctx.view === 'installed') { renderInstalled(ctx); checkUpdates(ctx); } else renderResults(ctx);
+    }
   }
   function renderResults(ctx) {
     var list = ctx.el.querySelector('.gg-m-list');
@@ -249,13 +316,25 @@
     list.querySelectorAll('button[data-i]').forEach(function (b) {
       b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
     });
+    if (ctx.hasMore) {
+      var more = document.createElement('div');
+      more.className = 'gg-m-more';
+      more.innerHTML = '<button class="gg-m-btn">Load more</button>';
+      more.querySelector('button').onclick = function () { this.textContent = 'Loading…'; search(ctx, true); };
+      list.appendChild(more);
+      // load the next page automatically when the end of the list scrolls into view
+      if (window.IntersectionObserver) {
+        var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { io.disconnect(); more.querySelector('button').textContent = 'Loading…'; search(ctx, true); } }, { rootMargin: '300px' });
+        io.observe(more);
+      }
+    }
   }
   function renderInstalled(ctx) {
     var list = ctx.el.querySelector('.gg-m-list');
     if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
     list.innerHTML = ctx.files.map(function (f, i) {
       var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
-      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: 'added by hand · ' + f.name };
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth or Hangar · ') + f.name };
       var upd = m && ctx.updates[f.name];
       var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
       var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
@@ -275,20 +354,28 @@
       };
     });
   }
-  async function search(ctx) {
-    var q = ctx.el.querySelector('.gg-m-bar input').value.trim();
-    var src = ctx.el.querySelector('.gg-m-bar select').value;
-    ctx.results = null; renderResults(ctx);
-    var token = ctx.searchToken = {};
+  // more=false starts a new search; more=true appends the next page of both sources.
+  async function search(ctx, more) {
+    var bar = ctx.el.querySelector('.gg-m-bar');
+    var q = bar.querySelector('input').value.trim();
+    var src = bar.querySelector('.gg-m-src').value;
+    var sort = bar.querySelector('.gg-m-sort').value;
+    if (more) { if (ctx.loadingMore || !ctx.hasMore) return; ctx.loadingMore = true; }
+    else { ctx.results = null; ctx.seenKeys = {}; ctx.offset = 0; ctx.hasMore = false; renderResults(ctx); }
+    var token = more ? ctx.searchToken : (ctx.searchToken = {});
+    var off = ctx.offset;
     var parts = await Promise.all([
-      src === 'hangar' ? [] : mrSearch(q, ctx.info).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }),
-      src === 'modrinth' ? [] : hgSearch(q, ctx.info).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; })
+      src === 'hangar' ? [] : mrSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }),
+      src === 'modrinth' ? [] : hgSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; })
     ]);
+    ctx.loadingMore = false;
     if (token !== ctx.searchToken) return;
-    var seen = {}, out = [], a = parts[0], b = parts[1];
+    var out = more ? ctx.results : [], a = parts[0], b = parts[1];
     for (var i = 0; i < Math.max(a.length, b.length); i++) {
-      [a[i], b[i]].forEach(function (it) { if (!it) return; var k = it.name.toLowerCase().replace(/[^a-z0-9]/g, ''); if (seen[k]) return; seen[k] = 1; out.push(it); });
+      [a[i], b[i]].forEach(function (it) { if (!it) return; var k = it.name.toLowerCase().replace(/[^a-z0-9]/g, ''); if (ctx.seenKeys[k]) return; ctx.seenKeys[k] = 1; out.push(it); });
     }
+    ctx.offset = off + PAGE;
+    ctx.hasMore = a.length === PAGE || b.length === PAGE;
     ctx.results = out;
     renderResults(ctx);
   }
@@ -317,13 +404,15 @@
       '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div>' +
       '<div class="gg-m-msg"></div>' +
       '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
-      '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…"><select><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + '</select></div>' +
+      '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…">' +
+      '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
+      '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + '</select></div>' +
       '<div class="gg-m-list"></div></div>';
     var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], updates: {}, view: 'browse', results: null, changed: false };
     panel.ggCtx = ctx;
     var bar = panel.querySelector('.gg-m-bar'), timer;
     bar.querySelector('input').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { search(ctx); }, 350); });
-    bar.querySelector('select').addEventListener('change', function () { search(ctx); });
+    bar.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { search(ctx); }); });
     panel.querySelectorAll('.gg-m-views button').forEach(function (b) {
       b.onclick = function () {
         ctx.view = b.dataset.v;
