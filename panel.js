@@ -141,7 +141,7 @@
   /* ================= manifest + backups ================= */
   var MAN = '.gg-plugins.json';
   async function loadMan(id, dir) {
-    try { var r = await api(fpath(id, dir + '/' + MAN)); if (!r.ok) return { files: {} }; var m = JSON.parse(await r.text()); m.files = m.files || {}; return m; } catch (e) { return { files: {} }; }
+    try { var r = await api(fpath(id, dir + '/' + MAN)); if (!r.ok) return { files: {}, checked: {} }; var m = JSON.parse(await r.text()); m.files = m.files || {}; m.checked = m.checked || {}; return m; } catch (e) { return { files: {}, checked: {} }; }
   }
   function saveMan(ctx) { return putFile(ctx.id, ctx.info.dir + '/' + MAN, new Blob([JSON.stringify(ctx.man, null, 1)], { type: 'application/json' })); }
   async function backup(ctx, file) {
@@ -176,9 +176,10 @@
   // Looks up unknown jars by hash (Modrinth) or by name + sha256 (Hangar). Unrecognised files are remembered by size so they are not hashed again.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
-    ctx.man.checked = ctx.man.checked || {};
+    var checked0 = ctx.man.checked || {};
     var dir = ctx.info.dir;
-    var todo = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && ctx.man.checked[f.name] !== f.size; });
+    var todo = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && checked0[f.name] !== f.size; });
+    var newFiles = {}, newChecked = {};
     if (!todo.length) return 0;
     ctx.identifying = true;
     var found = 0;
@@ -195,14 +196,17 @@
       for (var k = 0; k < todo.length; k++) {
         var f = todo[k], h = hs[f.name], v = mr[h.sha1], p = v && projs[v.project_id];
         if (p) {
-          ctx.man.files[f.name] = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id, published: v.date_published || '' };
+          newFiles[f.name] = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id, published: v.date_published || '' };
           found++; continue;
         }
         var hit = null;
         if (ctx.info.hangar) { try { hit = await hangarByHash(f.name, h.sha256, ctx.info); } catch (e) { } }
-        if (hit) { ctx.man.files[f.name] = hit; found++; continue; }
-        ctx.man.checked[f.name] = f.size;
+        if (hit) { newFiles[f.name] = hit; found++; continue; }
+        newChecked[f.name] = f.size;
       }
+      ctx.man.checked = ctx.man.checked || {};
+      Object.assign(ctx.man.files, newFiles);
+      Object.assign(ctx.man.checked, newChecked);
       await saveMan(ctx);
       if (found) msg(ctx, 'ok', 'Recognised ' + found + ' file' + (found > 1 ? 's' : '') + ' that ' + (found > 1 ? 'were' : 'was') + ' added by hand; they can now be updated here.');
     } catch (e) { msg(ctx, 'err', 'Could not check files added by hand: ' + e.message); }
