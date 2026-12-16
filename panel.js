@@ -525,7 +525,8 @@
     var list = ctx.el.querySelector('.gg-m-list'), box = ctx.el.querySelector('.gg-m-detail'), bar = ctx.el.querySelector('.gg-m-bar');
     ctx.scrollBack = window.scrollY;
     list.style.display = 'none'; bar.style.display = 'none'; box.style.display = '';
-    var installed = Object.keys(ctx.man.files).some(function (f) { return ctx.man.files[f].id === it.id; });
+    // installed from any source counts (e.g. a Jenkins dev build of the same plugin), so no second copy gets installed
+    var installed = Object.keys(ctx.man.files).some(function (f) { var m = ctx.man.files[f]; return m.id === it.id || norm(m.name) === norm(it.name.split(/\s[|\-–]\s/)[0]); });
     box.innerHTML = '<button class="gg-m-btn" data-back>← Back</button>' +
       '<div class="gg-m-dhead">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') +
       '<div class="gg-m-info"><div class="gg-m-title">' + esc(it.name) + '</div><div class="gg-m-sub">' + esc(SOURCE_NAME[it.source]) + (it.downloads ? ' · ' + num(it.downloads) + ' downloads' : '') + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">open site</a></div></div>' +
@@ -589,12 +590,12 @@
   function renderResults(ctx) {
     var list = ctx.el.querySelector('.gg-m-list');
     var have = {};
-    Object.keys(ctx.man.files).forEach(function (f) { have[ctx.man.files[f].id] = 1; });
+    Object.keys(ctx.man.files).forEach(function (f) { have[ctx.man.files[f].id] = 1; have['n:' + norm(ctx.man.files[f].name)] = 1; });
     if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
     if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
     list.innerHTML = ctx.results.map(function (it, i) {
       it.meta = (it.author ? 'by ' + it.author + ' · ' : '') + num(it.downloads) + ' downloads · ' + SOURCE_NAME[it.source];
-      return rowHtml(it, have[it.id] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
+      return rowHtml(it, have[it.id] || have['n:' + norm(it.name.split(/\s[|\-–]\s/)[0])] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
     }).join('');
     list.querySelectorAll('button[data-i]').forEach(function (b) {
       b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
