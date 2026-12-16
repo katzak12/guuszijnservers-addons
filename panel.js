@@ -384,8 +384,15 @@
     var names = Object.keys(ctx.man.files);
     await Promise.all(names.map(async function (f) {
       var m = ctx.man.files[f];
-      try { var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId && !(m.published && v.published && v.published <= m.published)) ctx.updates[f] = v.version; } catch (e) { }
+      try {
+        if (!m.published) { // older entries: look up when the installed version was published
+          var cur = m.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(m.slug) + '/versions/' + encodeURIComponent(m.versionId)) : await getJson('https://api.modrinth.com/v2/version/' + m.versionId);
+          m.published = cur.date_published || cur.createdAt || '';
+          ctx.manDirty = true;
+        }
+        var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId && !(m.published && v.published && v.published <= m.published)) ctx.updates[f] = v.version; } catch (e) { }
     }));
+    if (ctx.manDirty) { ctx.manDirty = false; saveMan(ctx).catch(function () { }); }
     if (ctx.view === 'installed') renderInstalled(ctx);
   }
 
