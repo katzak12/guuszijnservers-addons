@@ -60,7 +60,8 @@
   function num(n) { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
   function api(path, opt) { opt = opt || {}; opt.credentials = 'include'; return fetch('/api' + path, opt); }
   async function getJson(url) { var r = await fetch(url); if (!r.ok) throw new Error(url.split('?')[0].replace(/^https?:\/\//, '') + ' answered ' + r.status); return r.json(); }
-  function fpath(id, p) { return '/servers/' + id + '/file/' + p.split('/').map(function (x) { return encodeURIComponent(x).replace(/%2B/g, '+'); }).join('/'); }
+  // PufferPanel URL-decodes file paths twice, so names with % or + only work when encoded twice
+  function fpath(id, p) { return '/servers/' + id + '/file/' + p.split('/').map(function (x) { return encodeURIComponent(encodeURIComponent(x)); }).join('/'); }
   async function listDir(id, p) { var r = await api(fpath(id, p) + (p ? '/' : '')); if (!r.ok) return null; var j = await r.json(); return Array.isArray(j) ? j.filter(function (f) { return f.name !== '..'; }) : []; }
   async function putFile(id, p, body) { var r = await api(fpath(id, p), { method: 'PUT', body: body }); if (!r.ok) throw new Error('Could not write ' + p + ' (' + r.status + ')'); }
   async function getBlob(id, p) { var r = await api(fpath(id, p)); if (!r.ok) throw new Error('Could not read ' + p + ' (' + r.status + ')'); return r.blob(); }
@@ -91,6 +92,7 @@
     else if (/quilt/.test(disp) || has('quilt')) { set('mods', 'Quilt', ['quilt', 'fabric'], null); info.dir = 'mods'; }
     else if (/fabric/.test(disp) || has('fabric')) { set('mods', 'Fabric', ['fabric'], null); info.dir = 'mods'; }
     else { info.label = 'Vanilla'; }
+    info.spigot = info.loaders.indexOf('spigot') >= 0 || info.loaders.indexOf('bukkit') >= 0;
     return info;
   }
 
@@ -136,7 +138,38 @@
     var deps = ((v.pluginDependencies || {})[info.hangar] || []).filter(function (x) { return x.required; }).map(function (x) { return x.name; });
     return { versionId: v.name, version: v.name, published: v.createdAt, url: d.downloadUrl, external: d.externalUrl, file: d.fileInfo ? d.fileInfo.name : slug + '-' + v.name + '.jar', deps: [], notes: deps.length ? ['also needs: ' + deps.join(', ')] : [] };
   }
-  function latest(item, info) { return item.source === 'hangar' ? hgVersion(item.slug, info) : mrVersion(item.id, info); }
+  /* SpigotMC via the Spiget API (search + versions); jars come from Spiget's CDN, which allows browser downloads. */
+  var SPIGET = 'https://api.spiget.org/v2';
+  var SPIGET_SORT = { relevance: '-downloads', downloads: '-downloads', follows: '-likes', newest: '-releaseDate', updated: '-updateDate' };
+  function spItem(r) {
+    return { source: 'spigot', id: 'spigot:' + r.id, slug: String(r.id), name: r.name, author: '', desc: r.tag, icon: r.icon && r.icon.url ? 'https://www.spigotmc.org/' + r.icon.url : '', downloads: r.downloads, url: 'https://www.spigotmc.org/resources/' + r.id, premium: r.premium };
+  }
+  async function spSearch(q, info, sort, offset) {
+    if (!info.spigot) return [];
+    var qs = '?size=' + PAGE + '&page=' + (Math.floor((offset || 0) / PAGE) + 1) + '&sort=' + (SPIGET_SORT[sort] || '-downloads');
+    var list = await getJson(q ? SPIGET + '/search/resources/' + encodeURIComponent(q) + qs + '&field=name' : SPIGET + '/resources' + qs);
+    return (list || []).filter(function (r) { return !r.premium; }).map(spItem);
+  }
+  async function spVersion(id) {
+    var res = await getJson(SPIGET + '/resources/' + id);
+    var v = await getJson(SPIGET + '/resources/' + id + '/versions/latest');
+    var external = res.external || (res.file && res.file.type && res.file.type !== '.jar');
+    var safe = function (x) { return String(x || '').replace(/[^A-Za-z0-9._-]+/g, ''); };
+    return { versionId: String(v.id), version: v.name, published: v.releaseDate ? new Date(v.releaseDate * 1000).toISOString() : '', url: external ? null : 'https://cdn.spiget.org/file/spiget-resources/' + id + '.jar', external: external ? 'https://www.spigotmc.org/resources/' + id : null, file: (safe(res.name.split(/[|\-–:(\[]/)[0]) || 'plugin') + '-' + (safe(v.name) || v.id) + '.jar', deps: [], notes: [] };
+  }
+  async function spByName(meta, target) {
+    var list = await getJson(SPIGET + '/search/resources/' + encodeURIComponent(meta.name) + '?field=name&size=10&sort=-downloads');
+    var r = (list || []).filter(function (x) { return !x.premium && (norm(x.name) === target || norm(x.name.split(/[|\-–:(\[]/)[0]) === target); })[0];
+    if (!r) return null;
+    var it = spItem(r), v = null;
+    if (meta.version) {
+      var vs = await getJson(SPIGET + '/resources/' + r.id + '/versions?size=100&sort=-releaseDate');
+      v = (vs || []).filter(function (x) { return norm(x.name) === norm(meta.version) || sameVersion(x.name, meta.version); })[0];
+    }
+    return { source: 'spigot', id: it.id, slug: it.slug, name: it.name.split(/\s[|\-–]\s/)[0], icon: it.icon, url: it.url, version: v ? v.name : (meta.version || '?'), versionId: v ? String(v.id) : '', published: v && v.releaseDate ? new Date(v.releaseDate * 1000).toISOString() : '', byName: true };
+  }
+  var SOURCE_NAME = { modrinth: 'Modrinth', hangar: 'Hangar', spigot: 'SpigotMC' };
+  function latest(item, info) { return item.source === 'hangar' ? hgVersion(item.slug, info) : item.source === 'spigot' ? spVersion(item.slug) : mrVersion(item.id, info); }
 
   /* ================= manifest + backups ================= */
   var MAN = '.gg-plugins.json';
@@ -238,10 +271,11 @@
         }
       } catch (e) { }
     }
+    if (info.spigot) { try { return await spByName(meta, target); } catch (e) { } }
     return null;
   }
 
-  var CHECK_VERSION = 2; // bump to re-check files that were not recognised by an older version of this script
+  var CHECK_VERSION = 3; // bump to re-check files that were not recognised by an older version of this script
   // Recognises jars that were not installed through this tab: exact hash (Modrinth, Hangar), then the name inside the jar.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
@@ -388,7 +422,7 @@
     if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
     if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
     list.innerHTML = ctx.results.map(function (it, i) {
-      it.meta = 'by ' + (it.author || '?') + ' · ' + num(it.downloads) + ' downloads · ' + (it.source === 'hangar' ? 'Hangar' : 'Modrinth');
+      it.meta = (it.author ? 'by ' + it.author + ' · ' : '') + num(it.downloads) + ' downloads · ' + SOURCE_NAME[it.source];
       return rowHtml(it, have[it.id] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
     }).join('');
     list.querySelectorAll('button[data-i]').forEach(function (b) {
@@ -412,7 +446,7 @@
     if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
     list.innerHTML = ctx.files.map(function (f, i) {
       var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
-      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth or Hangar · ') + f.name };
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + SOURCE_NAME[m.source] + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth, Hangar or SpigotMC · ') + f.name };
       var upd = m && ctx.updates[f.name];
       var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
       var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
@@ -442,18 +476,21 @@
     else { ctx.results = null; ctx.seenKeys = {}; ctx.offset = 0; ctx.hasMore = false; renderResults(ctx); }
     var token = more ? ctx.searchToken : (ctx.searchToken = {});
     var off = ctx.offset;
+    var want = function (x) { return src === 'all' || src === x; };
     var parts = await Promise.all([
-      src === 'hangar' ? [] : mrSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }),
-      src === 'modrinth' ? [] : hgSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; })
+      want('modrinth') ? mrSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
+      want('hangar') ? hgSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; }) : [],
+      want('spigot') ? spSearch(q, ctx.info, sort, off).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : []
     ]);
     ctx.loadingMore = false;
     if (token !== ctx.searchToken) return;
-    var out = more ? ctx.results : [], a = parts[0], b = parts[1];
-    for (var i = 0; i < Math.max(a.length, b.length); i++) {
-      [a[i], b[i]].forEach(function (it) { if (!it) return; var k = it.name.toLowerCase().replace(/[^a-z0-9]/g, ''); if (ctx.seenKeys[k]) return; ctx.seenKeys[k] = 1; out.push(it); });
+    var out = more ? ctx.results : [];
+    var longest = Math.max.apply(null, parts.map(function (x) { return x.length; }));
+    for (var i = 0; i < longest; i++) {
+      parts.forEach(function (list) { var it = list[i]; if (!it) return; var k = norm(it.name.split(/\s[|\-–]\s/)[0]); if (ctx.seenKeys[k]) return; ctx.seenKeys[k] = 1; out.push(it); });
     }
     ctx.offset = off + PAGE;
-    ctx.hasMore = a.length === PAGE || b.length === PAGE;
+    ctx.hasMore = parts.some(function (x) { return x.length >= PAGE; });
     ctx.results = out;
     renderResults(ctx);
   }
@@ -464,8 +501,10 @@
       var m = ctx.man.files[f];
       try {
         if (!m.published && m.versionId) { // older entries: look up when the installed version was published
-          var cur = m.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(m.slug) + '/versions/' + encodeURIComponent(m.versionId)) : await getJson('https://api.modrinth.com/v2/version/' + m.versionId);
-          m.published = cur.date_published || cur.createdAt || '';
+          var cur = m.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(m.slug) + '/versions/' + encodeURIComponent(m.versionId))
+            : m.source === 'spigot' ? await getJson(SPIGET + '/resources/' + m.slug + '/versions/' + m.versionId)
+            : await getJson('https://api.modrinth.com/v2/version/' + m.versionId);
+          m.published = cur.date_published || cur.createdAt || (cur.releaseDate ? new Date(cur.releaseDate * 1000).toISOString() : '');
           ctx.manDirty = true;
         }
         var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId && (m.published && v.published ? v.published > m.published : newer(v.version, m.version))) ctx.updates[f] = v.version; } catch (e) { }
@@ -491,7 +530,7 @@
       '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
       '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…">' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
-      '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + '</select></div>' +
+      '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + '</select></div>' +
       '<div class="gg-m-list"></div></div>';
     var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], updates: {}, view: 'browse', results: null, changed: false };
     panel.ggCtx = ctx;
