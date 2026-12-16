@@ -60,7 +60,7 @@
   function num(n) { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
   function api(path, opt) { opt = opt || {}; opt.credentials = 'include'; return fetch('/api' + path, opt); }
   async function getJson(url) { var r = await fetch(url); if (!r.ok) throw new Error(url.split('?')[0].replace(/^https?:\/\//, '') + ' answered ' + r.status); return r.json(); }
-  function fpath(id, p) { return '/servers/' + id + '/file/' + p.split('/').map(encodeURIComponent).join('/'); }
+  function fpath(id, p) { return '/servers/' + id + '/file/' + p.split('/').map(function (x) { return encodeURIComponent(x).replace(/%2B/g, '+'); }).join('/'); }
   async function listDir(id, p) { var r = await api(fpath(id, p) + (p ? '/' : '')); if (!r.ok) return null; var j = await r.json(); return Array.isArray(j) ? j.filter(function (f) { return f.name !== '..'; }) : []; }
   async function putFile(id, p, body) { var r = await api(fpath(id, p), { method: 'PUT', body: body }); if (!r.ok) throw new Error('Could not write ' + p + ' (' + r.status + ')'); }
   async function getBlob(id, p) { var r = await api(fpath(id, p)); if (!r.ok) throw new Error('Could not read ' + p + ' (' + r.status + ')'); return r.blob(); }
@@ -153,14 +153,53 @@
 
   /* ================= recognise files added by hand ================= */
   function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return x.toString(16).padStart(2, '0'); }).join(''); }
-  async function hashes(blob) {
-    var buf = await blob.arrayBuffer();
-    return { sha1: hex(await crypto.subtle.digest('SHA-1', buf)), sha256: hex(await crypto.subtle.digest('SHA-256', buf)) };
+  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function vparts(v) { return String(v || '').replace(/^v/i, '').split(/[^0-9]+/).filter(Boolean).slice(0, 4).map(Number); }
+  function sameVersion(a, b) { var x = vparts(a), y = vparts(b); return x.length > 0 && x.join('.') === y.join('.'); }
+  // true when version a is higher than version b (numeric parts only)
+  function newer(a, b) {
+    var x = vparts(a), y = vparts(b);
+    if (!x.length || !y.length) return false;
+    for (var i = 0; i < Math.max(x.length, y.length); i++) { var p = x[i] || 0, q = y[i] || 0; if (p !== q) return p > q; }
+    return false;
   }
-  async function hangarByHash(file, sha, info) {
-    var guess = file.replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]?v?\d.*$/, '').replace(/[-_](paper|bukkit|spigot)$/i, '');
-    if (guess.length < 2) return null;
-    var j = await getJson('https://hangar.papermc.io/api/v1/projects?limit=3&q=' + encodeURIComponent(guess) + '&platform=' + info.hangar);
+
+  // Reads name + version from plugin.yml / paper-plugin.yml / bungee.yml / velocity-plugin.json inside a jar (zip).
+  async function readPluginMeta(buf) {
+    var u8 = new Uint8Array(buf), dv = new DataView(buf), e;
+    for (e = u8.length - 22; e >= Math.max(0, u8.length - 65557); e--) if (dv.getUint32(e, true) === 0x06054b50) break;
+    if (e < 0 || e < u8.length - 65557) return null;
+    var count = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), found = {};
+    var want = ['paper-plugin.yml', 'plugin.yml', 'bungee.yml', 'velocity-plugin.json'];
+    var dec = new TextDecoder();
+    for (var i = 0; i < count && off + 46 <= u8.length; i++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      var nlen = dv.getUint16(off + 28, true), xlen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+      var name = dec.decode(u8.subarray(off + 46, off + 46 + nlen));
+      if (want.indexOf(name) >= 0) found[name] = { method: dv.getUint16(off + 10, true), size: dv.getUint32(off + 20, true), local: dv.getUint32(off + 42, true) };
+      off += 46 + nlen + xlen + clen;
+    }
+    var key = want.filter(function (k) { return found[k]; })[0];
+    if (!key) return null;
+    var f = found[key], lo = f.local;
+    var begin = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    var data = u8.subarray(begin, begin + f.size), text;
+    if (f.method === 0) text = dec.decode(data);
+    else if (f.method === 8 && window.DecompressionStream) text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    else return null;
+    var meta;
+    if (/\.json$/.test(key)) { try { var j = JSON.parse(text); meta = { name: j.name || j.id, version: j.version }; } catch (x) { return null; } }
+    else {
+      var get = function (k) { var m = text.match(new RegExp('^' + k + '\\s*:\\s*[\'"]?([^\'"\\r\\n#]+)', 'm')); return m ? m[1].trim() : ''; };
+      meta = { name: get('name'), version: get('version') };
+    }
+    if (/\$\{/.test(meta.version || '')) meta.version = '';
+    return meta.name ? meta : null;
+  }
+
+  async function hangarByHash(name, sha, info) {
+    if (!name || name.length < 2) return null;
+    var j = await getJson('https://hangar.papermc.io/api/v1/projects?limit=3&q=' + encodeURIComponent(name) + '&platform=' + info.hangar);
     for (var a = 0; a < (j.result || []).length; a++) {
       var p = j.result[a];
       var vs = await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(p.namespace.slug) + '/versions?limit=25&platform=' + info.hangar);
@@ -173,42 +212,77 @@
     }
     return null;
   }
-  // Looks up unknown jars by hash (Modrinth) or by name + sha256 (Hangar). Unrecognised files are remembered by size so they are not hashed again.
+
+  // Finds the project by the plugin's own name, then the matching version if it exists there.
+  async function matchByName(meta, info) {
+    var target = norm(meta.name);
+    if (target.length < 2) return null;
+    try {
+      var facets = [info.loaders.map(function (l) { return 'categories:' + l; })];
+      var j = await getJson('https://api.modrinth.com/v2/search?limit=10&query=' + encodeURIComponent(meta.name) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
+      var h = j.hits.filter(function (x) { return norm(x.title) === target || norm(x.slug) === target; })[0];
+      if (h) {
+        var vs = await getJson('https://api.modrinth.com/v2/project/' + h.project_id + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders)));
+        var mv = meta.version ? (vs.filter(function (v) { return norm(v.version_number) === norm(meta.version); })[0] || vs.filter(function (v) { return sameVersion(v.version_number, meta.version); })[0]) : null;
+        return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, icon: h.icon_url || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug, version: mv ? mv.version_number : (meta.version || '?'), versionId: mv ? mv.id : '', published: mv ? mv.date_published : '', byName: true };
+      }
+    } catch (e) { }
+    if (info.hangar) {
+      try {
+        var hj = await getJson('https://hangar.papermc.io/api/v1/projects?limit=10&q=' + encodeURIComponent(meta.name) + '&platform=' + info.hangar);
+        var p = (hj.result || []).filter(function (x) { return norm(x.name) === target || norm(x.namespace.slug) === target; })[0];
+        if (p) {
+          var hv = await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(p.namespace.slug) + '/versions?limit=50&platform=' + info.hangar);
+          var v = meta.version ? (hv.result || []).filter(function (x) { return norm(x.name) === norm(meta.version) || sameVersion(x.name, meta.version); })[0] : null;
+          return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, icon: p.avatarUrl || '', url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug, version: v ? v.name : (meta.version || '?'), versionId: v ? v.name : '', published: v ? v.createdAt : '', byName: true };
+        }
+      } catch (e) { }
+    }
+    return null;
+  }
+
+  var CHECK_VERSION = 2; // bump to re-check files that were not recognised by an older version of this script
+  // Recognises jars that were not installed through this tab: exact hash (Modrinth, Hangar), then the name inside the jar.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
-    var checked0 = ctx.man.checked || {};
+    var checked0 = ctx.man.checkedV === CHECK_VERSION ? (ctx.man.checked || {}) : {};
     var dir = ctx.info.dir;
     var todo = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && checked0[f.name] !== f.size; });
-    var newFiles = {}, newChecked = {};
     if (!todo.length) return 0;
     ctx.identifying = true;
-    var found = 0;
+    var newFiles = {}, newChecked = {}, found = 0, failed = [];
     try {
-      var hs = {};
-      for (var i = 0; i < todo.length; i++) hs[todo[i].name] = await hashes(await getBlob(ctx.id, dir + '/' + todo[i].name));
-      var mr = {}, projs = {};
-      try {
-        var r = await fetch('https://api.modrinth.com/v2/version_files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: Object.keys(hs).map(function (k) { return hs[k].sha1; }), algorithm: 'sha1' }) });
-        if (r.ok) mr = await r.json();
-        var pids = Object.keys(mr).map(function (k) { return mr[k].project_id; }).filter(function (x, n, all) { return all.indexOf(x) === n; });
-        if (pids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(pids)))).forEach(function (p) { projs[p.id] = p; });
-      } catch (e) { }
-      for (var k = 0; k < todo.length; k++) {
-        var f = todo[k], h = hs[f.name], v = mr[h.sha1], p = v && projs[v.project_id];
-        if (p) {
-          newFiles[f.name] = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id, published: v.date_published || '' };
-          found++; continue;
-        }
-        var hit = null;
-        if (ctx.info.hangar) { try { hit = await hangarByHash(f.name, h.sha256, ctx.info); } catch (e) { } }
-        if (hit) { newFiles[f.name] = hit; found++; continue; }
-        newChecked[f.name] = f.size;
+      var info = {};
+      for (var i = 0; i < todo.length; i++) {
+        var f = todo[i];
+        try {
+          var buf = await (await getBlob(ctx.id, dir + '/' + f.name)).arrayBuffer();
+          info[f.name] = { sha1: hex(await crypto.subtle.digest('SHA-1', buf)), sha256: hex(await crypto.subtle.digest('SHA-256', buf)), meta: await readPluginMeta(buf).catch(function () { return null; }) };
+        } catch (e) { failed.push(f.name); }
       }
-      ctx.man.checked = ctx.man.checked || {};
+      var names = Object.keys(info), mr = {}, projs = {};
+      if (names.length) {
+        try {
+          var r = await fetch('https://api.modrinth.com/v2/version_files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: names.map(function (k) { return info[k].sha1; }), algorithm: 'sha1' }) });
+          if (r.ok) mr = await r.json();
+          var pids = Object.keys(mr).map(function (k) { return mr[k].project_id; }).filter(function (x, n, all) { return all.indexOf(x) === n; });
+          if (pids.length) (await getJson('https://api.modrinth.com/v2/projects?ids=' + encodeURIComponent(JSON.stringify(pids)))).forEach(function (p) { projs[p.id] = p; });
+        } catch (e) { }
+      }
+      for (var k = 0; k < names.length; k++) {
+        var file = names[k], it = info[file], v = mr[it.sha1], p = v && projs[v.project_id], hit = null;
+        if (p) hit = { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url || '', url: 'https://modrinth.com/' + p.project_type + '/' + p.slug, version: v.version_number, versionId: v.id, published: v.date_published || '' };
+        var guess = it.meta ? it.meta.name : file.replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]?v?\d.*$/, '').replace(/[-_](paper|bukkit|spigot)$/i, '');
+        if (!hit && ctx.info.hangar) { try { hit = await hangarByHash(guess, it.sha256, ctx.info); } catch (e) { } }
+        if (!hit && it.meta) hit = await matchByName(it.meta, ctx.info);
+        if (hit) { newFiles[file] = hit; found++; } else newChecked[file] = (todo.filter(function (x) { return x.name === file; })[0] || {}).size;
+      }
+      if (ctx.man.checkedV !== CHECK_VERSION) { ctx.man.checked = {}; ctx.man.checkedV = CHECK_VERSION; }
       Object.assign(ctx.man.files, newFiles);
       Object.assign(ctx.man.checked, newChecked);
       await saveMan(ctx);
       if (found) msg(ctx, 'ok', 'Recognised ' + found + ' file' + (found > 1 ? 's' : '') + ' that ' + (found > 1 ? 'were' : 'was') + ' added by hand; they can now be updated here.');
+      if (failed.length) msg(ctx, 'err', 'Could not read: ' + failed.join(', '));
     } catch (e) { msg(ctx, 'err', 'Could not check files added by hand: ' + e.message); }
     ctx.identifying = false;
     return found;
@@ -338,7 +412,7 @@
     if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
     list.innerHTML = ctx.files.map(function (f, i) {
       var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
-      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth or Hangar · ') + f.name };
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth or Hangar · ') + f.name };
       var upd = m && ctx.updates[f.name];
       var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
       var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
@@ -389,12 +463,12 @@
     await Promise.all(names.map(async function (f) {
       var m = ctx.man.files[f];
       try {
-        if (!m.published) { // older entries: look up when the installed version was published
+        if (!m.published && m.versionId) { // older entries: look up when the installed version was published
           var cur = m.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(m.slug) + '/versions/' + encodeURIComponent(m.versionId)) : await getJson('https://api.modrinth.com/v2/version/' + m.versionId);
           m.published = cur.date_published || cur.createdAt || '';
           ctx.manDirty = true;
         }
-        var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId && !(m.published && v.published && v.published <= m.published)) ctx.updates[f] = v.version; } catch (e) { }
+        var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId && (m.published && v.published ? v.published > m.published : newer(v.version, m.version))) ctx.updates[f] = v.version; } catch (e) { }
     }));
     if (ctx.manDirty) { ctx.manDirty = false; saveMan(ctx).catch(function () { }); }
     if (ctx.view === 'installed') renderInstalled(ctx);
