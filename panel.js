@@ -53,6 +53,13 @@
     '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
     '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
     '.gg-m-more{display:flex;justify-content:center;padding:.5rem 0 1rem}',
+    '.gg-modal{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:4vh 1rem}',
+    '.gg-modal-card{width:min(1000px,100%);background:#141416;border:1px solid rgba(184,147,90,.35);border-radius:16px;padding:1.2rem 1.4rem}',
+    '.gg-form{display:grid;gap:.7rem;margin-top:.8rem;max-width:520px}',
+    '.gg-form label{display:grid;gap:.25rem;color:#b5afa6;font-size:.88rem}',
+    '.gg-form input,.gg-form select{background:#0f0f10;border:1px solid rgba(255,255,255,.15);color:#ece7de;border-radius:10px;padding:.55rem .7rem;font:inherit}',
+    '.gg-form .gg-check{display:flex;align-items:center;gap:.5rem}.gg-form .gg-check a{color:#c9a46a}',
+    '.gg-packnew{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:0 0 1rem;padding:.8rem 1.1rem;border-radius:14px;background:#1d1d21;border:1px solid rgba(184,147,90,.45);color:#ece7de}',
     '.gg-m-jar{margin:-.4rem 0 1rem}',
     '.gg-m-jarline{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;color:#b5afa6;font-size:.92rem}',
     '.gg-m-jarline b{color:#ece7de;font-weight:600}',
@@ -700,6 +707,97 @@
     } catch (e) { el.innerHTML = '<div class="gg-m-jarline">' + line + '</div>'; }
   }
 
+  /* ================= new server from a modpack ================= */
+  // Creates a Fabric server with the pack's Minecraft + loader version (same API call PufferPanel's own wizard makes),
+  // installs it, then installs the pack. Only Fabric packs: Fabric is the mod template that runs on this host.
+  function openPackCreator() {
+    if (document.querySelector('.gg-modal')) return;
+    var box = document.createElement('div');
+    box.className = 'gg-modal';
+    box.innerHTML = '<div class="gg-modal-card gg-m"><div class="gg-m-head"><div><div class="gg-m-title">New server from a modpack</div><div class="gg-m-sub">Fabric modpacks from Modrinth · the server gets the pack\'s Minecraft and Fabric version</div></div><button class="gg-m-btn" data-close>Close</button></div>' +
+      '<div class="gg-m-msg"></div><div class="gg-m-jar"></div><div class="gg-m-bar"><input type="search" placeholder="Search modpacks…"><select class="gg-m-sort"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select></div><div class="gg-m-list"></div></div>';
+    document.body.appendChild(box);
+    var card = box.querySelector('.gg-modal-card'), list = card.querySelector('.gg-m-list'), info = { kind: 'mods', loaders: ['fabric'], mc: '', anyVersion: true }, results = [], timer;
+    box.querySelector('[data-close]').onclick = function () { if (!box.dataset.busy) box.remove(); };
+    async function find() {
+      list.innerHTML = '<div class="gg-m-empty">Loading…</div>';
+      try { results = await mrSearch(card.querySelector('input').value.trim(), info, card.querySelector('.gg-m-sort').value, 0, '', true); } catch (e) { list.innerHTML = '<div class="gg-m-empty">' + esc(e.message) + '</div>'; return; }
+      list.innerHTML = results.map(function (it, i) { return cardHtml(it, '<button class="gg-m-btn gold" data-i="' + i + '">Choose</button>'); }).join('') || '<div class="gg-m-empty">Nothing found.</div>';
+      list.querySelectorAll('[data-i]').forEach(function (b) { b.onclick = function () { choose(results[+b.dataset.i]); }; });
+    }
+    card.querySelector('input').oninput = function () { clearTimeout(timer); timer = setTimeout(find, 350); };
+    card.querySelector('.gg-m-sort').onchange = find;
+    async function choose(it) {
+      card.querySelector('.gg-m-bar').style.display = 'none';
+      list.innerHTML = '<div class="gg-m-empty">Reading ' + esc(it.name) + '…</div>';
+      var vs = await getJson('https://api.modrinth.com/v2/project/' + it.id + '/version?loaders=' + encodeURIComponent('["fabric"]'));
+      if (!vs.length) { list.innerHTML = '<div class="gg-m-note">' + esc(it.name) + ' has no Fabric version.</div>'; return; }
+      var servers = (await (await api('/servers?limit=100')).json()).servers || [];
+      var used = servers.map(function (x) { return +x.port; }), port = 25565; while (used.indexOf(port) >= 0) port++;
+      list.innerHTML = '<div class="gg-m-row gg-c">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') + '<div class="gg-c-main"><div class="gg-c-title">' + esc(it.name) + '</div><div class="gg-c-desc">' + esc(it.desc || '') + '</div>' +
+        '<div class="gg-form"><label>Pack version<select data-f="ver">' + vs.slice(0, 30).map(function (v, i) { return '<option value="' + i + '">' + esc(v.version_number) + ' · MC ' + esc(v.game_versions.join(', ')) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Server name<input data-f="name" value="' + esc(it.name).slice(0, 40) + '"></label>' +
+        '<label>Memory (MB)<input data-f="mem" type="number" min="1024" step="512" value="4096"></label>' +
+        '<label>Port<input data-f="port" type="number" value="' + port + '"></label>' +
+        '<label class="gg-check"><input data-f="eula" type="checkbox"> I accept the <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">Minecraft EULA</a></label>' +
+        '<div class="gg-m-sub">Players need this port to be open in the firewall (ufw and the Oracle security list) to join from outside.</div>' +
+        '<button class="gg-m-btn gold" data-go>Create server and install pack</button></div></div></div>';
+      var f = function (k) { return list.querySelector('[data-f=' + k + ']'); };
+      list.querySelector('[data-go]').onclick = function () {
+        var go = this; go.disabled = true; box.dataset.busy = 1;
+        create(it, vs[+f('ver').value], f('name').value.trim() || it.name, +f('mem').value || 4096, +f('port').value || port, f('eula').checked)
+          .catch(function (e) { msg({ el: card }, 'err', e.message); go.disabled = false; })
+          .then(function () { delete box.dataset.busy; });
+      };
+    }
+    async function create(it, v, name, mem, port, eula) {
+      var status = function (t) { card.querySelector('.gg-m-jar').innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + esc(t) + '</div></div>'; };
+      var file = v.files.filter(function (x) { return x.primary; })[0] || v.files[0];
+      status('Reading the modpack…');
+      var buf = await (await fetch(file.url)).arrayBuffer(), entries = zipEntries(buf), idx = entries && entries.filter(function (e) { return e.name === 'modrinth.index.json'; })[0];
+      if (!idx) throw new Error('This is not a valid Modrinth modpack.');
+      var deps = JSON.parse(new TextDecoder().decode(await zipRead(buf, idx))).dependencies || {};
+      var mc = deps.minecraft || v.game_versions[0], loader = deps['fabric-loader'];
+      if (!mc) throw new Error('The pack does not say which Minecraft version it needs.');
+      status('Creating the server (Fabric ' + mc + (loader ? ', loader ' + loader : '') + ')…');
+      var tpl = await (await api('/templates/0/minecraft-fabric')).json();
+      var self = await (await api('/self')).json(), nodes = await (await api('/nodes')).json();
+      tpl.name = name; tpl.node = (nodes[0] || {}).id || 0; tpl.environment = { type: 'host' }; tpl.users = [self.username];
+      tpl.data['game-version'].value = mc; tpl.data.memory.value = mem; tpl.data.port.value = String(port); tpl.data.eula.value = !!eula;
+      // fixed Fabric loader version from the pack instead of "latest"
+      if (loader) tpl.install = JSON.parse(JSON.stringify(tpl.install).replace('-loader latest', '-loader ' + loader));
+      var id = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(4)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      var r = await api('/servers/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tpl) });
+      if (!r.ok) throw new Error('Creating the server failed (' + r.status + ')');
+      status('Installing Minecraft ' + mc + ' with Fabric… (this takes a minute)');
+      await api('/servers/' + id + '/install', { method: 'POST' });
+      for (var i = 0; i < 300; i++) {
+        await sleep(2000);
+        var st = await (await api('/servers/' + id + '/status')).json();
+        if (!st.installing && i > 2) break;
+      }
+      var root = (await listDir(id, '')) || [];
+      if (!root.some(function (x) { return x.name === 'fabric-server.jar'; })) throw new Error('The server was created but the Fabric install did not finish; open it and press Install, then add the pack from Add-ons.');
+      status('Installing the modpack…');
+      var sinfo = await detect(id);
+      var ctx = { id: id, info: sinfo, el: card, man: await loadMan(id, sinfo.dir), files: [], updates: {}, changed: false };
+      await installPack(ctx, it);
+      status('Done. Opening the new server…');
+      setTimeout(function () { location.href = '/servers/view/' + id + '#addons'; }, 1500);
+    }
+    find();
+  }
+  function addPackButton() {
+    if (location.pathname !== '/servers/new' || document.querySelector('.gg-packnew')) return;
+    var host = document.querySelector('main.main');
+    if (!host || !host.firstElementChild) return;
+    var b = document.createElement('div');
+    b.className = 'gg-packnew';
+    b.innerHTML = '<span>🧩 Or start from a Fabric modpack from Modrinth</span><button class="gg-m-btn gold">Create from a modpack</button>';
+    b.querySelector('button').onclick = openPackCreator;
+    host.insertBefore(b, host.firstElementChild);
+  }
+
   /* ================= Terraria (tModLoader) ================= */
   // tModLoader mods come from the Steam Workshop, which a browser cannot reach; this view manages the .tmod files
   // on the server: list (name + version from the file header), enable/disable via enabled.json, remove, upload.
@@ -1107,6 +1205,7 @@
   function serverId() { var m = location.pathname.match(/^\/servers\/view\/([^\/]+)/); return m ? m[1] : null; }
 
   function bouw() {
+    addPackButton();
     var tabs = document.querySelector('.tabs');
     var tb = tabs && tabs.querySelector(':scope > .tab-buttons');
     if (!tb) { sluit(); return; }
