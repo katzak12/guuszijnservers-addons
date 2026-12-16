@@ -12,6 +12,7 @@ Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game se
   - Plugin add-ons from GitHub releases and dev builds from Jenkins (EssentialsX) are followed too.
   - Installed list with update check, enable/disable and remove.
   - Every update or removal first keeps a copy in `plugins/.gg-backup`.
+  - Server jar updates for Paper: newer builds of the same Minecraft version, with changelog and a backup of the old jar (no reinstall, so settings stay).
   - "Restart now" prompt after changes while the server is running.
   - Uses the panel's own login session and file API, so it can only touch servers the logged-in user may manage.
 - **"Meer" tab** that groups Users, SFTP, Backups and Admin into one dropdown.
