@@ -107,6 +107,12 @@
   async function getBlob(id, p) { var r = await api(fpath(id, p)); if (!r.ok) throw new Error('Could not read ' + p + ' (' + r.status + ')'); return r.blob(); }
   async function delFile(id, p) { var r = await api(fpath(id, p), { method: 'DELETE' }); if (!r.ok) throw new Error('Could not remove ' + p + ' (' + r.status + ')'); }
   async function mkdir(id, p) { await api(fpath(id, p) + '?folder=true', { method: 'PUT' }); }
+  // writes a file, creating missing parent folders first (made folders are remembered per run)
+  async function putDeep(id, p, body, made) {
+    var parts = p.split('/'), dir = '';
+    for (var i = 0; i < parts.length - 1; i++) { dir += (dir ? '/' : '') + parts[i]; if (!made[dir]) { await mkdir(id, dir); made[dir] = 1; } }
+    await putFile(id, p, body);
+  }
 
   /* ================= server detection ================= */
   async function detect(id) {
@@ -139,10 +145,12 @@
 
   /* ================= sources ================= */
   var PAGE = 20;
-  async function mrSearch(q, info, sort, offset, cat) {
+  async function mrSearch(q, info, sort, offset, cat, packs) {
     var facets = [info.loaders.map(function (l) { return 'categories:' + l; })];
     if (cat) facets.push(['categories:' + cat]);
-    if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
+    if (packs) facets.push(['project_type:modpack']);
+    else if (info.kind === 'mods') { facets.push(['project_type:mod']); facets.push(['server_side:required', 'server_side:optional']); }
+    if (info.mc && !info.anyVersion && !packs) facets.push(['versions:' + info.mc]);
     var index = sort === 'relevance' && !q ? 'downloads' : sort;
     var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
     return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), mc: (h.versions || []).filter(function (v) { return /^\d+(\.\d+)+$/.test(v); }).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
@@ -273,37 +281,51 @@
     return false;
   }
 
-  // Reads name + version from plugin.yml / paper-plugin.yml / bungee.yml / velocity-plugin.json inside a jar (zip).
-  async function readPluginMeta(buf) {
+  // Minimal zip reader (central directory + deflate via DecompressionStream). No zip64: jars and .mrpack files are small.
+  function zipEntries(buf) {
     var u8 = new Uint8Array(buf), dv = new DataView(buf), e;
     for (e = u8.length - 22; e >= Math.max(0, u8.length - 65557); e--) if (dv.getUint32(e, true) === 0x06054b50) break;
     if (e < 0 || e < u8.length - 65557) return null;
-    var count = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), found = {};
-    var want = ['paper-plugin.yml', 'plugin.yml', 'bungee.yml', 'velocity-plugin.json'];
-    var dec = new TextDecoder();
+    var count = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), dec = new TextDecoder(), list = [];
     for (var i = 0; i < count && off + 46 <= u8.length; i++) {
       if (dv.getUint32(off, true) !== 0x02014b50) break;
       var nlen = dv.getUint16(off + 28, true), xlen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
-      var name = dec.decode(u8.subarray(off + 46, off + 46 + nlen));
-      if (want.indexOf(name) >= 0) found[name] = { method: dv.getUint16(off + 10, true), size: dv.getUint32(off + 20, true), local: dv.getUint32(off + 42, true) };
+      list.push({ name: dec.decode(u8.subarray(off + 46, off + 46 + nlen)), method: dv.getUint16(off + 10, true), size: dv.getUint32(off + 20, true), local: dv.getUint32(off + 42, true) });
       off += 46 + nlen + xlen + clen;
     }
-    var key = want.filter(function (k) { return found[k]; })[0];
+    return list;
+  }
+  async function zipRead(buf, f) {
+    var u8 = new Uint8Array(buf), dv = new DataView(buf), lo = f.local;
+    var begin = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u8.subarray(begin, begin + f.size);
+    if (f.method === 0) return data.slice();
+    if (f.method === 8 && window.DecompressionStream) return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    throw new Error('Unsupported zip compression');
+  }
+  // Name + version from the plugin or mod's own metadata file inside the jar.
+  var META_FILES = ['paper-plugin.yml', 'plugin.yml', 'bungee.yml', 'velocity-plugin.json', 'fabric.mod.json', 'quilt.mod.json', 'META-INF/neoforge.mods.toml', 'META-INF/mods.toml'];
+  async function readPluginMeta(buf) {
+    var list = zipEntries(buf);
+    if (!list) return null;
+    var key = META_FILES.filter(function (k) { return list.some(function (x) { return x.name === k; }); })[0];
     if (!key) return null;
-    var f = found[key], lo = f.local;
-    var begin = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
-    var data = u8.subarray(begin, begin + f.size), text;
-    if (f.method === 0) text = dec.decode(data);
-    else if (f.method === 8 && window.DecompressionStream) text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-    else return null;
-    var meta;
-    if (/\.json$/.test(key)) { try { var j = JSON.parse(text); meta = { name: j.name || j.id, version: j.version }; } catch (x) { return null; } }
-    else {
-      var get = function (k) { var m = text.match(new RegExp('^' + k + '\\s*:\\s*[\'"]?([^\'"\\r\\n#]+)', 'm')); return m ? m[1].trim() : ''; };
-      meta = { name: get('name'), version: get('version') };
-    }
-    if (/\$\{/.test(meta.version || '')) meta.version = '';
-    return meta.name ? meta : null;
+    var text = new TextDecoder().decode(await zipRead(buf, list.filter(function (x) { return x.name === key; })[0]));
+    var meta = null;
+    try {
+      if (key === 'fabric.mod.json') { var j = JSON.parse(text); meta = { name: j.name || j.id, version: j.version }; }
+      else if (key === 'quilt.mod.json') { var q = JSON.parse(text).quilt_loader || {}; meta = { name: (q.metadata || {}).name || q.id, version: q.version }; }
+      else if (/\.json$/.test(key)) { var v = JSON.parse(text); meta = { name: v.name || v.id, version: v.version }; }
+      else if (/\.toml$/.test(key)) {
+        var mods = text.split(/\[\[mods\]\]/)[1] || '';
+        var t = function (k) { var m = new RegExp('^\\s*' + k + '\\s*=\\s*["\']([^"\']+)', 'm').exec(mods); return m ? m[1] : ''; };
+        meta = { name: t('displayName') || t('modId'), version: t('version') };
+      } else {
+        var get = function (k) { var m = text.match(new RegExp('^' + k + '\\s*:\\s*[\'"]?([^\'"\\r\\n#]+)', 'm')); return m ? m[1].trim() : ''; };
+        meta = { name: get('name'), version: get('version') };
+      }
+    } catch (e) { return null; }
+    if (meta && /\$\{/.test(meta.version || '')) meta.version = '';
+    return meta && meta.name ? meta : null;
   }
 
   async function hangarByHash(name, sha, info) {
@@ -571,6 +593,87 @@
     msg(ctx, 'ok', 'Server jar updated to Paper ' + ctx.info.mc + ' build ' + build.id + '. The old jar is kept as ' + backupName + '.');
   }
 
+  /* ================= modpacks (.mrpack from Modrinth) ================= */
+  function safePath(p) { return !!p && !/(^|[\/\\])\.\.([\/\\]|$)/.test(p) && !/^[\/\\]/.test(p) && !/^[a-z]:/i.test(p); }
+  async function fetchAny(urls) {
+    for (var i = 0; i < (urls || []).length; i++) {
+      var u = urls[i];
+      try { var r = await fetch(u); if (r.ok) return await r.blob(); } catch (e) { }
+      var gh = /^https:\/\/github\.com\/([^\/]+\/[^\/]+\/releases\/download\/.+)$/.exec(u); // GitHub release files: through the panel proxy
+      if (gh) { try { var r2 = await fetch(viaProxy('/gg/fetch/gh/' + gh[1])); if (r2.ok) return await r2.blob(); } catch (e) { } }
+    }
+    throw new Error('download failed');
+  }
+  function packStatus(ctx, text) { var el = ctx.el.querySelector('.gg-m-jar'); if (el) el.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + esc(text) + '</div></div>'; }
+  async function packVersion(it, info) {
+    var base = 'https://api.modrinth.com/v2/project/' + it.id + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders));
+    var vs = await getJson(base + '&game_versions=' + encodeURIComponent(JSON.stringify([info.mc])));
+    if (vs.length) return vs.filter(function (x) { return x.version_type === 'release'; })[0] || vs[0];
+    var all = await getJson(base), mcs = [];
+    all.forEach(function (v) { v.game_versions.forEach(function (g) { if (/^\d+(\.\d+)+$/.test(g) && mcs.indexOf(g) < 0) mcs.push(g); }); });
+    mcs.sort(function (a, b) { return newer(a, b) ? -1 : 1; });
+    throw new Error(it.name + ' has no version for ' + info.label + ' ' + info.mc + '. It is made for Minecraft ' + mcs.slice(0, 6).join(', ') + '. Make a server with that Minecraft version (or change the game version in Instellingen and reinstall) and install it there.');
+  }
+  // Installs (or updates) a modpack into this server: mods from the index, then overrides/ and server-overrides/.
+  // Files from the previous version of the same pack that are no longer in it are backed up and removed (mods/ only).
+  async function installPack(ctx, it) {
+    var v = await packVersion(it, ctx.info);
+    var f = v.files.filter(function (x) { return x.primary; })[0] || v.files[0];
+    packStatus(ctx, 'Downloading ' + it.name + ' ' + v.version_number + '…');
+    var buf = await (await fetch(f.url)).arrayBuffer();
+    var entries = zipEntries(buf), idx = entries && entries.filter(function (e) { return e.name === 'modrinth.index.json'; })[0];
+    if (!idx) throw new Error('This is not a valid Modrinth modpack.');
+    var index = JSON.parse(new TextDecoder().decode(await zipRead(buf, idx)));
+    var files = (index.files || []).filter(function (x) { return !(x.env && x.env.server === 'unsupported') && safePath(x.path); });
+    var made = {}, done = 0, failed = [], queue = files.slice();
+    async function worker() {
+      while (queue.length) {
+        var x = queue.shift();
+        try { await putDeep(ctx.id, x.path, await fetchAny(x.downloads), made); } catch (e) { failed.push(x.path.split('/').pop()); }
+        done++; packStatus(ctx, 'Installing ' + it.name + ' ' + v.version_number + ': ' + done + ' / ' + files.length + ' files');
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    var over = entries.filter(function (e) { return /^(server-)?overrides\/./.test(e.name) && !/\/$/.test(e.name); })
+      .sort(function (a, b) { return (/^server-/.test(a.name) ? 1 : 0) - (/^server-/.test(b.name) ? 1 : 0); });
+    var paths = files.map(function (x) { return x.path; });
+    for (var i = 0; i < over.length; i++) {
+      var p = over[i].name.replace(/^(server-)?overrides\//, '');
+      if (!safePath(p)) continue;
+      packStatus(ctx, 'Copying pack settings: ' + (i + 1) + ' / ' + over.length);
+      await putDeep(ctx.id, p, new Blob([await zipRead(buf, over[i])]), made);
+      if (paths.indexOf(p) < 0) paths.push(p);
+    }
+    var old = (ctx.man.pack && ctx.man.pack.id === it.id && ctx.man.pack.files) || [];
+    var gone = old.filter(function (p) { return paths.indexOf(p) < 0 && /^mods\/[^\/]+\.jar$/i.test(p); });
+    for (var g = 0; g < gone.length; g++) {
+      try { await mkdir(ctx.id, 'mods/.gg-backup'); await putFile(ctx.id, 'mods/.gg-backup/' + gone[g].slice(5), await getBlob(ctx.id, gone[g])); await delFile(ctx.id, gone[g]); } catch (e) { }
+    }
+    var needs = index.dependencies || {};
+    ctx.man.pack = { id: it.id, name: it.name, icon: it.icon || '', url: it.url, version: v.version_number, versionId: v.id, published: v.date_published, files: paths, needs: needs };
+    await saveMan(ctx);
+    ctx.changed = true;
+    msg(ctx, 'ok', 'Installed modpack ' + it.name + ' ' + v.version_number + ' (' + (files.length - failed.length) + ' files' + (gone.length ? ', ' + gone.length + ' old mods moved to mods/.gg-backup' : '') + ').');
+    if (failed.length) msg(ctx, 'err', 'Could not download: ' + failed.slice(0, 8).join(', ') + (failed.length > 8 ? ' and ' + (failed.length - 8) + ' more' : ''));
+    var loader = needs['fabric-loader'] || needs['quilt-loader'] || needs.forge || needs.neoforge;
+    if (loader) msg(ctx, 'ok', 'This pack was made for ' + ctx.info.label + ' loader ' + loader + '.');
+  }
+  async function showPack(ctx) {
+    var pk = ctx.man.pack;
+    if (!pk || ctx.info.kind !== 'mods') return;
+    var line = 'Modpack: <b>' + esc(pk.name) + '</b> · ' + esc(pk.version);
+    packStatus(ctx, '');
+    var el = ctx.el.querySelector('.gg-m-jar');
+    el.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + line + ' <span class="gg-m-sub">checking for updates…</span></div></div>';
+    try {
+      var v = await packVersion(pk, ctx.info);
+      if (v.id === pk.versionId || (pk.published && v.date_published <= pk.published)) { el.innerHTML = '<div class="gg-m-jarline">' + line + ' <span class="gg-m-badge">up to date</span></div>'; return; }
+      el.innerHTML = '<div class="gg-m-jarbox"><div class="gg-m-jarline">' + line + ' → <b>' + esc(v.version_number) + '</b> available <span class="gg-m-sub">(' + ago(v.date_published) + ')</span><button class="gg-m-btn gold" data-pack>Update modpack</button></div></div>';
+      var b = el.querySelector('[data-pack]');
+      b.onclick = function () { busy(ctx, b, 'Updating…', function () { return installPack(ctx, pk); }).then(function () { showPack(ctx); }); };
+    } catch (e) { el.innerHTML = '<div class="gg-m-jarline">' + line + '</div>'; }
+  }
+
   /* ================= project page inside the panel ================= */
   // Small markdown subset -> HTML. The result always goes through sanitize() before it is shown.
   function mdToHtml(md) {
@@ -645,7 +748,7 @@
     window.scrollTo(0, ctx.el.getBoundingClientRect().top + window.scrollY - 80);
     box.querySelector('[data-back]').onclick = function () { closeDetail(ctx); };
     var ib = box.querySelector('[data-install]');
-    if (ib) ib.onclick = function () { busy(ctx, ib, 'Installing…', function () { return install(ctx, it); }).then(function () { ib.textContent = 'Installed'; ib.disabled = true; ib.className = 'gg-m-btn'; }); };
+    if (ib) ib.onclick = function () { busy(ctx, ib, 'Installing…', function () { return ctx.view === 'packs' ? installPack(ctx, it) : install(ctx, it); }).then(function () { ib.textContent = 'Installed'; ib.disabled = true; ib.className = 'gg-m-btn'; }); };
     latest(it, ctx.info).then(function (v) { var el = box.querySelector('.gg-d-ver'); if (el) el.textContent = v ? 'Latest version for this server: ' + v.version + (v.published ? ' (' + ago(v.published) + ')' : '') : 'No version for this server type / Minecraft version'; }).catch(function () { var el = box.querySelector('.gg-d-ver'); if (el) el.textContent = ''; });
     var body = box.querySelector('.gg-m-body');
     try { var html = sanitize(await projectBody(it)); body.innerHTML = html || '<div class="gg-m-empty">No description.</div>'; }
@@ -655,7 +758,7 @@
     var box = ctx.el.querySelector('.gg-m-detail');
     box.style.display = 'none'; box.innerHTML = '';
     ctx.el.querySelector('.gg-m-list').style.display = '';
-    if (ctx.view === 'browse') ctx.el.querySelector('.gg-m-bar').style.display = '';
+    if (ctx.view !== 'installed') ctx.el.querySelector('.gg-m-bar').style.display = '';
     window.scrollTo(0, ctx.scrollBack || 0);
   }
   function bindPages(ctx, items) {
@@ -713,6 +816,7 @@
     banner.style.display = ctx.changed && st.running ? 'flex' : 'none';
     ctx.el.querySelector('[data-v=installed]').textContent = 'Installed (' + ctx.files.length + ')';
     if (ctx.view === 'installed') renderInstalled(ctx); else renderResults(ctx);
+    if (ctx.view === 'packs' && ctx.results) renderResults(ctx);
     if (await identify(ctx)) {
       if (ctx.view === 'installed') { renderInstalled(ctx); checkUpdates(ctx); } else renderResults(ctx);
     }
@@ -724,10 +828,15 @@
     if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
     if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
     list.innerHTML = ctx.results.map(function (it, i) {
+      if (ctx.view === 'packs') return cardHtml(it, ctx.man.pack && ctx.man.pack.id === it.id ? '<button class="gg-m-btn" disabled>Installed ' + esc(ctx.man.pack.version) + '</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install modpack</button>');
       return cardHtml(it, have[it.id] || have['n:' + norm(it.name.split(/\s[|\-–]\s/)[0])] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
     }).join('');
     list.querySelectorAll('button[data-i]').forEach(function (b) {
-      b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
+      b.onclick = function () {
+        var it = ctx.results[+b.dataset.i];
+        if (ctx.view === 'packs') busy(ctx, b, 'Installing…', function () { return installPack(ctx, it); }).then(function () { showPack(ctx); });
+        else busy(ctx, b, 'Installing…', function () { return install(ctx, it); });
+      };
     });
     bindPages(ctx, ctx.results);
     if (ctx.hasMore) {
@@ -780,9 +889,10 @@
     else { ctx.results = null; ctx.seenKeys = {}; ctx.offset = 0; ctx.hasMore = false; renderResults(ctx); }
     var token = more ? ctx.searchToken : (ctx.searchToken = {});
     var off = ctx.offset;
-    var want = function (x) { return src === 'all' || src === x; };
+    var packs = ctx.view === 'packs';
+    var want = function (x) { return packs ? x === 'modrinth' : (src === 'all' || src === x); };
     var parts = await Promise.all([
-      want('modrinth') ? mrSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
+      want('modrinth') ? mrSearch(q, ctx.info, sort, off, cat, packs).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
       want('hangar') ? hgSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; }) : [],
       want('spigot') ? spSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : []
     ]);
@@ -823,16 +933,17 @@
     try { info = await detect(id); } catch (e) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">Could not read this server: ' + esc(e.message) + '</div></div>'; return; }
     if (!info) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">This is not a Minecraft server.</div></div>'; return; }
     var head = '<div class="gg-m-head"><div><div class="gg-m-title">' + (info.kind === 'mods' ? 'Mods' : 'Plugins') + '</div><div class="gg-m-sub">Detected: ' + esc(info.label) + (info.mc && !info.anyVersion ? ' ' + esc(info.mc) : '') + (info.kind ? ' · files go to /' + esc(info.dir) : '') + '</div></div></div>';
-    if (info.kind !== 'plugins') {
-      panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">' + (info.kind === 'mods' ? 'Mod support for ' + esc(info.label) + ' is the next step and is not ready yet.' : 'Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.') + '</div></div>';
+    if (!info.kind) {
+      panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.</div></div>';
       return;
     }
+    var word = info.kind === 'mods' ? 'mods' : 'plugins';
     panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-jar"></div>' +
       (info.note ? '<div class="gg-m-note">' + esc(info.note) + '</div>' : '') +
       '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div>' +
       '<div class="gg-m-msg"></div>' +
-      '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
-      '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…">' +
+      '<div class="gg-m-views"><button data-v="browse" class="on">Browse ' + word + '</button>' + (info.kind === 'mods' ? '<button data-v="packs">Modpacks</button>' : '') + '<button data-v="installed">Installed</button></div>' +
+      '<div class="gg-m-bar"><input type="search" placeholder="Search ' + word + '…">' +
       '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + CAT_ICON[c] + ' ' + catLabel(c) + '</option>'; }).join('') + '</select>' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
       '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + '</select></div>' +
@@ -847,9 +958,10 @@
         ctx.view = b.dataset.v;
         var d = panel.querySelector('.gg-m-detail'); d.style.display = 'none'; d.innerHTML = ''; panel.querySelector('.gg-m-list').style.display = '';
         panel.querySelectorAll('.gg-m-views button').forEach(function (x) { x.classList.toggle('on', x === b); });
-        bar.style.display = ctx.view === 'browse' ? '' : 'none';
-        refresh(ctx);
-        if (ctx.view === 'installed') checkUpdates(ctx);
+        bar.style.display = ctx.view === 'installed' ? 'none' : '';
+        bar.querySelector('.gg-m-src').style.display = ctx.view === 'packs' ? 'none' : '';
+        bar.querySelector('input').placeholder = ctx.view === 'packs' ? 'Search modpacks…' : 'Search ' + word + '…';
+        if (ctx.view === 'installed') { refresh(ctx); checkUpdates(ctx); } else search(ctx);
       };
     });
     var rb = panel.querySelector('.gg-m-banner button');
@@ -869,7 +981,7 @@
       } catch (e) { }
     }
     search(ctx);
-    checkJar(ctx);
+    if (info.kind === 'mods') showPack(ctx); else checkJar(ctx);
   }
 
   /* ================= tabs: "Meer" group + Add-ons ================= */
