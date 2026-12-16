@@ -18,7 +18,8 @@
     '.tabs > .gg-tab{display:none}',
     '.tabs.gg-open > .tab{display:none!important}',
     '.tabs.gg-open > .gg-tab{display:block}',
-    '.tabs.gg-open > .tab-buttons > .tab-button.active:not(.gg-addons){opacity:.55}',
+    '.tabs.gg-open > .tab-buttons > .tab-button.active:not(.gg-addons){background:transparent!important;color:#ece7de!important;border-bottom-color:#c9a874!important}',
+    '.tabs.gg-open > .tab-buttons > .tab-button.active:not(.gg-addons) *{color:#ece7de!important}',
     '.gg-m{padding:1rem 0;color:#ece7de}',
     '.gg-m-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}',
     '.gg-m-title{font-size:1.25rem;font-weight:500}',
@@ -59,7 +60,6 @@
     '.gg-form label{display:grid;gap:.25rem;color:#b5afa6;font-size:.88rem}',
     '.gg-form input,.gg-form select{background:#0f0f10;border:1px solid rgba(255,255,255,.15);color:#ece7de;border-radius:10px;padding:.55rem .7rem;font:inherit}',
     '.gg-form .gg-check{display:flex;align-items:center;gap:.5rem}.gg-form .gg-check a{color:#c9a46a}',
-    '.gg-packnew{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin:0 0 1rem;padding:.8rem 1.1rem;border-radius:14px;background:#1d1d21;border:1px solid rgba(184,147,90,.45);color:#ece7de}',
     '.gg-m-jar{margin:-.4rem 0 1rem}',
     '.gg-m-jarline{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;color:#b5afa6;font-size:.92rem}',
     '.gg-m-jarline b{color:#ece7de;font-weight:600}',
@@ -75,6 +75,7 @@
     '.gg-m-row.gg-c{margin-bottom:.8rem}',
     '.gg-c-tag{border:1px solid rgba(255,255,255,.06)}',
     '.gg-c-tag.src{background:rgba(184,147,90,.12);border-color:rgba(184,147,90,.3)}',
+    '.gg-c-tag.ld-fabric{color:#e0c08a}.gg-c-tag.ld-forge{color:#8fa8e8}.gg-c-tag.ld-neoforge{color:#f0a36b}.gg-c-tag.ld-quilt{color:#c49be8}',
     '.gg-m-row.gg-c{align-items:flex-start;gap:1rem;padding:1rem 1.1rem;border-radius:14px;margin-bottom:.7rem}',
     '.gg-m-row.gg-c > img,.gg-m-row.gg-c > .gg-m-ph{width:76px;height:76px;border-radius:14px}',
     '.gg-c-main{flex:1;min-width:0}',
@@ -164,7 +165,7 @@
     if (info.mc && !info.anyVersion && !packs) facets.push(['versions:' + info.mc]);
     var index = sort === 'relevance' && !q ? 'downloads' : sort;
     var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
-    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), mc: (h.versions || []).filter(function (v) { return /^\d+(\.\d+)+$/.test(v); }).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
+    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), loaders: (h.categories || []).filter(function (c) { return /^(fabric|forge|neoforge|quilt)$/.test(c); }), mc: (h.versions || []).filter(function (v) { return /^\d+(\.\d+)+$/.test(v); }).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
   }
   async function mrVersion(pid, info) {
     var u = 'https://api.modrinth.com/v2/project/' + pid + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders));
@@ -710,14 +711,18 @@
   /* ================= new server from a modpack ================= */
   // Creates a Fabric server with the pack's Minecraft + loader version (same API call PufferPanel's own wizard makes),
   // installs it, then installs the pack. Only Fabric packs: Fabric is the mod template that runs on this host.
+  var LOADER_TPL = { fabric: 'minecraft-fabric', forge: 'forge-host', neoforge: 'neoforge-host' };
+  function loaderName(l) { return { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' }[l] || l; }
+  // Java per Minecraft version: 26.x needs 25, 1.20.5+ needs 21, 1.18+ needs 17
+  function javaFor(mc) { var p = vparts(mc); if (p[0] >= 26) return 25; if (p[0] === 1 && (p[1] > 20 || (p[1] === 20 && (p[2] || 0) >= 5))) return 21; if (p[0] === 1 && p[1] >= 18) return 17; return 8; }
   function openPackCreator() {
     if (document.querySelector('.gg-modal')) return;
     var box = document.createElement('div');
     box.className = 'gg-modal';
-    box.innerHTML = '<div class="gg-modal-card gg-m"><div class="gg-m-head"><div><div class="gg-m-title">New server from a modpack</div><div class="gg-m-sub">Fabric modpacks from Modrinth · the server gets the pack\'s Minecraft and Fabric version</div></div><button class="gg-m-btn" data-close>Close</button></div>' +
+    box.innerHTML = '<div class="gg-modal-card gg-m"><div class="gg-m-head"><div><div class="gg-m-title">New server from a modpack</div><div class="gg-m-sub">Modpacks from Modrinth · the server gets the pack\'s Minecraft version and loader (Fabric, Forge or NeoForge)</div></div><button class="gg-m-btn" data-close>Close</button></div>' +
       '<div class="gg-m-msg"></div><div class="gg-m-jar"></div><div class="gg-m-bar"><input type="search" placeholder="Search modpacks…"><select class="gg-m-sort"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select></div><div class="gg-m-list"></div></div>';
     document.body.appendChild(box);
-    var card = box.querySelector('.gg-modal-card'), list = card.querySelector('.gg-m-list'), info = { kind: 'mods', loaders: ['fabric'], mc: '', anyVersion: true }, results = [], timer;
+    var card = box.querySelector('.gg-modal-card'), list = card.querySelector('.gg-m-list'), info = { kind: 'mods', loaders: ['fabric', 'forge', 'neoforge', 'quilt'], mc: '', anyVersion: true }, results = [], timer;
     box.querySelector('[data-close]').onclick = function () { if (!box.dataset.busy) box.remove(); };
     async function find() {
       list.innerHTML = '<div class="gg-m-empty">Loading…</div>';
@@ -730,12 +735,12 @@
     async function choose(it) {
       card.querySelector('.gg-m-bar').style.display = 'none';
       list.innerHTML = '<div class="gg-m-empty">Reading ' + esc(it.name) + '…</div>';
-      var vs = await getJson('https://api.modrinth.com/v2/project/' + it.id + '/version?loaders=' + encodeURIComponent('["fabric"]'));
-      if (!vs.length) { list.innerHTML = '<div class="gg-m-note">' + esc(it.name) + ' has no Fabric version.</div>'; return; }
+      var vs = (await getJson('https://api.modrinth.com/v2/project/' + it.id + '/version')).filter(function (v) { return v.loaders.some(function (l) { return LOADER_TPL[l]; }); });
+      if (!vs.length) { list.innerHTML = '<div class="gg-m-note">' + esc(it.name) + ' only has versions for loaders this panel cannot run yet (for example Quilt).</div>'; return; }
       var servers = (await (await api('/servers?limit=100')).json()).servers || [];
       var used = servers.map(function (x) { return +x.port; }), port = 25565; while (used.indexOf(port) >= 0) port++;
       list.innerHTML = '<div class="gg-m-row gg-c">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') + '<div class="gg-c-main"><div class="gg-c-title">' + esc(it.name) + '</div><div class="gg-c-desc">' + esc(it.desc || '') + '</div>' +
-        '<div class="gg-form"><label>Pack version<select data-f="ver">' + vs.slice(0, 30).map(function (v, i) { return '<option value="' + i + '">' + esc(v.version_number) + ' · MC ' + esc(v.game_versions.join(', ')) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="gg-form"><label>Pack version<select data-f="ver">' + vs.slice(0, 30).map(function (v, i) { return '<option value="' + i + '">' + esc(v.version_number) + ' · ' + esc(v.loaders.filter(function (l) { return LOADER_TPL[l]; }).map(loaderName).join('/')) + ' · MC ' + esc(v.game_versions.join(', ')) + '</option>'; }).join('') + '</select></label>' +
         '<label>Server name<input data-f="name" value="' + esc(it.name).slice(0, 40) + '"></label>' +
         '<label>Memory (MB)<input data-f="mem" type="number" min="1024" step="512" value="4096"></label>' +
         '<label>Port<input data-f="port" type="number" value="' + port + '"></label>' +
@@ -757,19 +762,26 @@
       var buf = await (await fetch(file.url)).arrayBuffer(), entries = zipEntries(buf), idx = entries && entries.filter(function (e) { return e.name === 'modrinth.index.json'; })[0];
       if (!idx) throw new Error('This is not a valid Modrinth modpack.');
       var deps = JSON.parse(new TextDecoder().decode(await zipRead(buf, idx))).dependencies || {};
-      var mc = deps.minecraft || v.game_versions[0], loader = deps['fabric-loader'];
+      var mc = deps.minecraft || v.game_versions[0];
+      var kind = deps.neoforge ? 'neoforge' : deps.forge ? 'forge' : deps['fabric-loader'] ? 'fabric' : deps['quilt-loader'] ? 'quilt' : v.loaders[0];
+      var loader = deps.neoforge || deps.forge || deps['fabric-loader'];
       if (!mc) throw new Error('The pack does not say which Minecraft version it needs.');
-      status('Creating the server (Fabric ' + mc + (loader ? ', loader ' + loader : '') + ')…');
-      var tpl = await (await api('/templates/0/minecraft-fabric')).json();
+      if (!LOADER_TPL[kind]) throw new Error('This pack needs ' + loaderName(kind) + ', which this panel cannot run yet.');
+      if (kind !== 'fabric' && !loader) throw new Error('The pack does not say which ' + loaderName(kind) + ' version it needs.');
+      status('Creating the server (' + loaderName(kind) + ' ' + mc + (loader ? ', loader ' + loader : '') + ')…');
+      var tpl = await (await api('/templates/0/' + LOADER_TPL[kind])).json();
+      if (!tpl || !tpl.data) throw new Error('The ' + loaderName(kind) + ' template is missing in PufferPanel.');
+      if (tpl.data['loader-version']) tpl.data['loader-version'].value = loader;
+      if (tpl.data.javaversion) tpl.data.javaversion.value = javaFor(mc);
       var self = await (await api('/self')).json(), nodes = await (await api('/nodes')).json();
       tpl.name = name; tpl.node = (nodes[0] || {}).id || 0; tpl.environment = { type: 'host' }; tpl.users = [self.username];
       tpl.data['game-version'].value = mc; tpl.data.memory.value = mem; tpl.data.port.value = String(port); tpl.data.eula.value = !!eula;
       // fixed Fabric loader version from the pack instead of "latest"
-      if (loader) tpl.install = JSON.parse(JSON.stringify(tpl.install).replace('-loader latest', '-loader ' + loader));
+      if (kind === 'fabric' && loader) tpl.install = JSON.parse(JSON.stringify(tpl.install).replace('-loader latest', '-loader ' + loader));
       var id = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(4)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
       var r = await api('/servers/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tpl) });
       if (!r.ok) throw new Error('Creating the server failed (' + r.status + ')');
-      status('Installing Minecraft ' + mc + ' with Fabric… (this takes a minute)');
+      status('Installing Minecraft ' + mc + ' with ' + loaderName(kind) + '… (this can take a few minutes)');
       await api('/servers/' + id + '/install', { method: 'POST' });
       for (var i = 0; i < 300; i++) {
         await sleep(2000);
@@ -777,7 +789,7 @@
         if (!st.installing && i > 2) break;
       }
       var root = (await listDir(id, '')) || [];
-      if (!root.some(function (x) { return x.name === 'fabric-server.jar'; })) throw new Error('The server was created but the Fabric install did not finish; open it and press Install, then add the pack from Add-ons.');
+      if (!root.some(function (x) { return x.name === 'fabric-server.jar' || (x.name === 'libraries' && !x.isFile && kind !== 'fabric'); })) throw new Error('The server was created but the ' + loaderName(kind) + ' install did not finish; open it and press Install, then add the pack from Add-ons.');
       status('Installing the modpack…');
       var sinfo = await detect(id);
       var ctx = { id: id, info: sinfo, el: card, man: await loadMan(id, sinfo.dir), files: [], updates: {}, changed: false };
@@ -788,14 +800,14 @@
     find();
   }
   function addPackButton() {
-    if (location.pathname !== '/servers/new' || document.querySelector('.gg-packnew')) return;
-    var host = document.querySelector('main.main');
-    if (!host || !host.firstElementChild) return;
-    var b = document.createElement('div');
-    b.className = 'gg-packnew';
-    b.innerHTML = '<span>🧩 Or start from a Fabric modpack from Modrinth</span><button class="gg-m-btn gold">Create from a modpack</button>';
-    b.querySelector('button').onclick = openPackCreator;
-    host.insertBefore(b, host.firstElementChild);
+    if (location.pathname !== '/servers/new') return;
+    var list = document.querySelector('.select-template .list');
+    if (!list || list.querySelector('.gg-packtile')) return;
+    var h = document.createElement('h3'); h.className = 'list-header gg-packtile'; h.textContent = 'Modrinth';
+    var t = document.createElement('div'); t.className = 'list-item template gg-packtile';
+    t.innerHTML = '<span class="title">🧩 Modpack (Fabric, Forge, NeoForge)</span>';
+    t.onclick = openPackCreator;
+    list.insertBefore(t, list.firstChild); list.insertBefore(h, t);
   }
 
   /* ================= Terraria (tModLoader) ================= */
@@ -990,7 +1002,7 @@
     return '<div class="gg-m-row gg-c">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="" loading="lazy">' : '<div class="gg-m-ph"></div>') +
       '<div class="gg-c-main"><div class="gg-m-name gg-c-title"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a>' + (it.author ? '<span class="gg-c-by">by ' + esc(it.author) + '</span>' : '') + '</div>' +
       '<div class="gg-c-desc">' + esc(it.desc || '') + '</div>' +
-      '<div class="gg-c-tags">' + tags(it.cats) + '<span class="gg-c-tag src">' + esc(SOURCE_NAME[it.source]) + '</span>' + (it.mc ? '<span class="gg-c-tag">MC ' + esc(it.mc) + '</span>' : '') + '</div></div>' +
+      '<div class="gg-c-tags">' + tags(it.cats) + (it.loaders || []).map(function (l) { return '<span class="gg-c-tag ld-' + l + '">' + loaderName(l) + '</span>'; }).join('') + '<span class="gg-c-tag src">' + esc(SOURCE_NAME[it.source]) + '</span>' + (it.mc ? '<span class="gg-c-tag">MC ' + esc(it.mc) + '</span>' : '') + '</div></div>' +
       '<div class="gg-c-side"><div class="gg-c-stat">⬇ <b>' + num(it.downloads) + '</b> downloads</div>' +
       (it.follows != null ? '<div class="gg-c-stat">♥ <b>' + num(it.follows) + '</b> ' + (it.source === 'modrinth' ? 'followers' : it.source === 'hangar' ? 'stars' : 'likes') + '</div>' : '') +
       (it.updated ? '<div class="gg-c-stat">⟳ ' + ago(it.updated) + '</div>' : '') + button + '</div></div>';
