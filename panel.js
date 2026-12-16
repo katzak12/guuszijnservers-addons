@@ -145,7 +145,7 @@
     else if (/purpur/.test(disp) || has('purpur')) set('plugins', 'Purpur', ['purpur', 'paper', 'spigot', 'bukkit'], 'PAPER');
     else if (/paper|folia/.test(disp) || has('paper')) set('plugins', 'Paper', ['paper', 'spigot', 'bukkit'], 'PAPER');
     else if (/spigot|bukkit/.test(disp) || has('spigot')) set('plugins', 'Spigot', ['spigot', 'bukkit'], null);
-    else if (/neoforge/.test(disp) || has('neoforge')) { set('mods', 'NeoForge', ['neoforge'], null); info.dir = 'mods'; }
+    else if (/neoforge/.test(disp) || has('neoforge')) { set('mods', 'NeoForge', info.mc === '1.20.1' ? ['neoforge', 'forge'] : ['neoforge'], null); info.dir = 'mods'; }
     else if (/forge/.test(disp) || has('forge')) { set('mods', 'Forge', ['forge'], null); info.dir = 'mods'; }
     else if (/quilt/.test(disp) || has('quilt')) { set('mods', 'Quilt', ['quilt', 'fabric'], null); info.dir = 'mods'; }
     else if (/fabric/.test(disp) || has('fabric')) { set('mods', 'Fabric', ['fabric'], null); info.dir = 'mods'; }
@@ -462,6 +462,8 @@
       Object.assign(ctx.man.files, newFiles);
       Object.assign(ctx.man.checked, newChecked);
       await saveMan(ctx);
+      var packFiles = (ctx.man.pack && ctx.man.pack.files) || [];
+      found = Object.keys(newFiles).filter(function (f) { return packFiles.indexOf(dir + '/' + f) < 0; }).length;
       if (found) msg(ctx, 'ok', 'Recognised ' + found + ' file' + (found > 1 ? 's' : '') + ' that ' + (found > 1 ? 'were' : 'was') + ' added by hand; they can now be updated here.');
       if (failed.length) msg(ctx, 'err', 'Could not read: ' + failed.join(', '));
     } catch (e) { msg(ctx, 'err', 'Could not check files added by hand: ' + e.message); }
@@ -791,6 +793,10 @@
       if (!tpl || !tpl.data) throw new Error('The ' + loaderName(kind) + ' template is missing in PufferPanel.');
       if (tpl.data['loader-version']) tpl.data['loader-version'].value = loader;
       if (tpl.data.javaversion) tpl.data.javaversion.value = javaFor(mc);
+      if (kind === 'neoforge' && mc === '1.20.1') {
+        var legacy = function (t) { return t.split('neoforged/neoforge/${loader-version}').join('neoforged/forge/1.20.1-${loader-version}').split('neoforge-${loader-version}').join('forge-1.20.1-${loader-version}'); };
+        tpl.install = JSON.parse(legacy(JSON.stringify(tpl.install))); tpl.run.command = legacy(tpl.run.command);
+      }
       var self = await (await api('/self')).json(), nodes = await (await api('/nodes')).json();
       tpl.name = name; tpl.node = (nodes[0] || {}).id || 0; tpl.environment = { type: 'host' }; tpl.users = [self.username];
       tpl.data['game-version'].value = mc; tpl.data.memory.value = mem; tpl.data.port.value = String(port); tpl.data.eula.value = !!eula;
