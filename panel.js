@@ -131,7 +131,7 @@
     if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
     var index = sort === 'relevance' && !q ? 'downloads' : sort;
     var j = await getJson('https://api.modrinth.com/v2/search?limit=' + PAGE + '&offset=' + (offset || 0) + '&index=' + index + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
-    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), mc: (h.versions || []).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
+    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, cats: (h.display_categories || h.categories || []).filter(function (c) { return CAT_ICON[c]; }), mc: (h.versions || []).filter(function (v) { return /^\d+(\.\d+)+$/.test(v); }).slice(-1)[0] || '', url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
   }
   async function mrVersion(pid, info) {
     var u = 'https://api.modrinth.com/v2/project/' + pid + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders));
