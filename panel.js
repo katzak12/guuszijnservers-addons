@@ -34,6 +34,7 @@
     '.gg-m-bar{display:flex;gap:.5rem;margin-bottom:1rem;flex-wrap:wrap}',
     '.gg-m-bar input,.gg-m-bar select{background:#0f0f10;border:1px solid rgba(255,255,255,.15);color:#ece7de;border-radius:10px;padding:.6rem .8rem;font:inherit}',
     '.gg-m-bar input{flex:1;min-width:180px}',
+    '.gg-m-bar select{-webkit-appearance:none;appearance:none;padding-right:2.6rem;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%278%27 viewBox=%270 0 12 8%27%3E%3Cpath d=%27M1 1.5l5 5 5-5%27 fill=%27none%27 stroke=%27%23b8935a%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 1rem center}',
     '.gg-m-row{display:flex;align-items:center;gap:.9rem;padding:.7rem;border-radius:12px;background:#161618;margin-bottom:.5rem}',
     '.gg-m-row img,.gg-m-ph{width:42px;height:42px;border-radius:8px;flex:0 0 auto;object-fit:cover;background:#222}',
     '.gg-m-info{flex:1;min-width:0}',
