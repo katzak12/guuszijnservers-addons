@@ -17,6 +17,7 @@ Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game se
   - Server jar updates for Paper: newer builds of the same Minecraft version, with changelog and a backup of the old jar (no reinstall, so settings stay).
   - "Restart now" prompt after changes while the server is running.
   - Uses the panel's own login session and file API, so it can only touch servers the logged-in user may manage.
+- **New server from a modpack** on the "add server" page: pick a Fabric modpack from Modrinth; a Fabric server with the pack's Minecraft and loader version is created, installed and filled with the pack.
 - **"Meer" tab** that groups Users, SFTP, Backups and Admin into one dropdown.
 - **Loading screen** instead of the white flash while the panel loads.
 
