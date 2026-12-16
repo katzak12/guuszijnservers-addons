@@ -526,7 +526,7 @@
     ctx.scrollBack = window.scrollY;
     list.style.display = 'none'; bar.style.display = 'none'; box.style.display = '';
     // installed from any source counts (e.g. a Jenkins dev build of the same plugin), so no second copy gets installed
-    var installed = Object.keys(ctx.man.files).some(function (f) { var m = ctx.man.files[f]; return m.id === it.id || norm(m.name) === norm(it.name.split(/\s[|\-–]\s/)[0]); });
+    var installed = Object.keys(ctx.man.files).some(function (f) { var m = ctx.man.files[f], n = norm(it.name.split(/\s[|\-–]\s/)[0]); return m.id === it.id || norm(m.name) === n || fileBase(f) === n; });
     box.innerHTML = '<button class="gg-m-btn" data-back>← Back</button>' +
       '<div class="gg-m-dhead">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="">' : '<div class="gg-m-ph"></div>') +
       '<div class="gg-m-info"><div class="gg-m-title">' + esc(it.name) + '</div><div class="gg-m-sub">' + esc(SOURCE_NAME[it.source]) + (it.downloads ? ' · ' + num(it.downloads) + ' downloads' : '') + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">open site</a></div></div>' +
@@ -590,7 +590,7 @@
   function renderResults(ctx) {
     var list = ctx.el.querySelector('.gg-m-list');
     var have = {};
-    Object.keys(ctx.man.files).forEach(function (f) { have[ctx.man.files[f].id] = 1; have['n:' + norm(ctx.man.files[f].name)] = 1; });
+    Object.keys(ctx.man.files).forEach(function (f) { var m = ctx.man.files[f]; have[m.id] = 1; have['n:' + norm(m.name)] = 1; have['n:' + fileBase(f)] = 1; });
     if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
     if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
     list.innerHTML = ctx.results.map(function (it, i) {
