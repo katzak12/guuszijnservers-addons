@@ -319,7 +319,7 @@
     return null;
   }
 
-  var CHECK_VERSION = 4; // bump to re-check files that were not recognised by an older version of this script
+  var CHECK_VERSION = 5; // bump to re-check files that were not recognised by an older version of this script
   // Recognises jars that were not installed through this tab: exact hash (Modrinth, Hangar), then the name inside the jar.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
