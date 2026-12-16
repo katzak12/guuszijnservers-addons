@@ -125,6 +125,10 @@
     var val = function (k) { return data[k] && data[k].value; };
     var info = { mc: String(val('version') || val('game-version') || val('mcversion') || ''), kind: null, label: '', loaders: [], hangar: null, dir: 'plugins', anyVersion: false, note: '' };
     function set(kind, label, loaders, hangar) { info.kind = kind; info.label = label; info.loaders = loaders; info.hangar = hangar; }
+    if (/terraria/.test(type) || has('tmodloader.dll')) {
+      var hasSub = root.some(function (f) { return f.name === 'tModLoader' && !f.isFile; });
+      return { kind: 'tmod', label: 'tModLoader', dir: hasSub ? 'tModLoader/Mods' : 'Mods', loaders: [], def: def };
+    }
     if (type.indexOf('minecraft') < 0 && !has('server.properties')) return null;
     if (/velocity/.test(disp) || has('velocity')) { set('plugins', 'Velocity', ['velocity'], 'VELOCITY'); info.anyVersion = true; }
     else if (/waterfall|bungee/.test(disp) || has('waterfall') || has('bungee')) { set('plugins', 'BungeeCord', ['bungeecord', 'waterfall'], 'WATERFALL'); info.anyVersion = true; }
@@ -696,6 +700,69 @@
     } catch (e) { el.innerHTML = '<div class="gg-m-jarline">' + line + '</div>'; }
   }
 
+  /* ================= Terraria (tModLoader) ================= */
+  // tModLoader mods come from the Steam Workshop, which a browser cannot reach; this view manages the .tmod files
+  // on the server: list (name + version from the file header), enable/disable via enabled.json, remove, upload.
+  function readTmodHeader(buf) {
+    var u8 = new Uint8Array(buf), pos = 4, dec = new TextDecoder();
+    if (dec.decode(u8.subarray(0, 4)) !== 'TMOD') return null;
+    function str() { var len = 0, shift = 0, b; do { b = u8[pos++]; len |= (b & 127) << shift; shift += 7; } while (b & 128); var t = dec.decode(u8.subarray(pos, pos + len)); pos += len; return t; }
+    try { var tml = str(); pos += 20 + 256 + 4; return { tml: tml, name: str(), version: str() }; } catch (e) { return null; }
+  }
+  async function buildTmod(panel, id, info) {
+    var dir = info.dir;
+    panel.innerHTML = '<div class="gg-m"><div class="gg-m-head"><div><div class="gg-m-title">Mods</div><div class="gg-m-sub">Detected: tModLoader · files go to /' + esc(dir) + '</div></div></div>' +
+      '<div class="gg-m-note">tModLoader mods come from the Steam Workshop. A browser cannot download those, so get a mod in tModLoader on your PC (its .tmod file is in Documents/My Games/Terraria/tModLoader/Mods) and upload it here.</div>' +
+      '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div><div class="gg-m-msg"></div>' +
+      '<div class="gg-m-bar"><label class="gg-m-btn gold" style="cursor:pointer">Upload .tmod<input type="file" accept=".tmod" multiple style="display:none"></label></div><div class="gg-m-list"><div class="gg-m-empty">Loading…</div></div></div>';
+    var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], changed: false };
+    var EN = dir + '/enabled.json';
+    async function enabled() { try { var r = await api(fpath(id, EN)); return r.ok ? JSON.parse(await r.text()) : []; } catch (e) { return []; } }
+    async function saveEnabled(list) { await putFile(id, EN, new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' })); }
+    async function show() {
+      var files = ((await listDir(id, dir)) || []).filter(function (f) { return f.isFile && /\.tmod$/i.test(f.name); });
+      var on = await enabled(), list = panel.querySelector('.gg-m-list');
+      var st = await (await api('/servers/' + id + '/status')).json().catch(function () { return {}; });
+      panel.querySelector('.gg-m-banner').style.display = ctx.changed && st.running ? 'flex' : 'none';
+      if (!files.length) { list.innerHTML = '<div class="gg-m-empty">No mods yet.</div>'; return; }
+      list.innerHTML = files.map(function (f, i) {
+        var key = f.name.replace(/\.tmod$/i, ''), isOn = on.indexOf(key) >= 0;
+        return rowHtml({ name: key, meta: '…' }, '<button class="gg-m-btn" data-t="' + i + '">' + (isOn ? 'Disable' : 'Enable') + '</button><button class="gg-m-btn red" data-r="' + i + '">Remove</button>', isOn ? '' : '<span class="gg-m-badge off">disabled</span>');
+      }).join('');
+      files.forEach(function (f, i) {
+        var key = f.name.replace(/\.tmod$/i, ''), row = list.children[i];
+        getBlob(id, dir + '/' + f.name).then(function (b) { return b.arrayBuffer(); }).then(function (buf) {
+          var h = readTmodHeader(buf); row.querySelector('.gg-m-meta').textContent = h ? 'v' + h.version + ' · built for tModLoader ' + h.tml : f.name;
+          if (h && h.name) row.querySelector('.gg-m-name').textContent = h.name;
+        }).catch(function () { row.querySelector('.gg-m-meta').textContent = f.name; });
+        var tb = row.querySelector('[data-t]'), rb = row.querySelector('[data-r]');
+        tb.onclick = function () { tb.disabled = true; enabled().then(function (l) { var k = l.indexOf(key); if (k >= 0) l.splice(k, 1); else l.push(key); return saveEnabled(l); }).then(function () { ctx.changed = true; msg(ctx, 'ok', (tb.textContent === 'Disable' ? 'Disabled ' : 'Enabled ') + key); show(); }).catch(function (e) { msg(ctx, 'err', e.message); show(); }); };
+        rb.onclick = function () {
+          if (!rb.dataset.sure) { rb.dataset.sure = 1; rb.textContent = 'Sure? Click again'; return; }
+          rb.disabled = true;
+          (async function () { await mkdir(id, dir + '/.gg-backup'); await putFile(id, dir + '/.gg-backup/' + f.name, await getBlob(id, dir + '/' + f.name)); await delFile(id, dir + '/' + f.name); var l = await enabled(), k = l.indexOf(key); if (k >= 0) { l.splice(k, 1); await saveEnabled(l); } })()
+            .then(function () { ctx.changed = true; msg(ctx, 'ok', 'Removed ' + key + ' (a copy is kept in ' + dir + '/.gg-backup)'); show(); }).catch(function (e) { msg(ctx, 'err', e.message); show(); });
+        };
+      });
+    }
+    panel.querySelector('input[type=file]').onchange = async function () {
+      var fl = Array.prototype.slice.call(this.files);
+      for (var i = 0; i < fl.length; i++) {
+        try {
+          if (!readTmodHeader(await fl[i].slice(0, 4096).arrayBuffer())) throw new Error(fl[i].name + ' is not a .tmod file');
+          await putFile(id, dir + '/' + fl[i].name, fl[i]);
+          var l = await enabled(), key = fl[i].name.replace(/\.tmod$/i, '');
+          if (l.indexOf(key) < 0) { l.push(key); await saveEnabled(l); }
+          ctx.changed = true; msg(ctx, 'ok', 'Uploaded and enabled ' + key);
+        } catch (e) { msg(ctx, 'err', e.message); }
+      }
+      this.value = ''; show();
+    };
+    var rb = panel.querySelector('.gg-m-banner button');
+    rb.onclick = function () { rb.disabled = true; restart(ctx).then(function () { ctx.changed = false; msg(ctx, 'ok', 'Server restarted.'); }).catch(function (e) { msg(ctx, 'err', e.message); }).then(function () { rb.disabled = false; show(); }); };
+    show();
+  }
+
   /* ================= project page inside the panel ================= */
   // Small markdown subset -> HTML. The result always goes through sanitize() before it is shown.
   function mdToHtml(md) {
@@ -953,7 +1020,8 @@
     panel.innerHTML = '<div class="gg-m"><div class="gg-m-empty">Detecting server type…</div></div>';
     var info;
     try { info = await detect(id); } catch (e) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">Could not read this server: ' + esc(e.message) + '</div></div>'; return; }
-    if (!info) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">This is not a Minecraft server.</div></div>'; return; }
+    if (!info) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">This server has no add-on support yet.</div></div>'; return; }
+    if (info.kind === 'tmod') return buildTmod(panel, id, info);
     var head = '<div class="gg-m-head"><div><div class="gg-m-title">' + (info.kind === 'mods' ? 'Mods' : 'Plugins') + '</div><div class="gg-m-sub">Detected: ' + esc(info.label) + (info.mc && !info.anyVersion ? ' ' + esc(info.mc) : '') + (info.kind ? ' · files go to /' + esc(info.dir) : '') + '</div></div></div>';
     if (!info.kind) {
       panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.</div></div>';
@@ -1027,6 +1095,15 @@
     menu.style.top = (r.bottom + 6) + 'px';
     menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
   }
+  // Add-ons only show on server types it supports (Minecraft, tModLoader); looked up once per server
+  var SUPPORT = {};
+  function supported(id) {
+    if (!(id in SUPPORT)) {
+      SUPPORT[id] = null;
+      api('/servers/' + id + '/definition').then(function (r) { return r.json(); }).then(function (d) { SUPPORT[id] = /minecraft|terraria|tmod|paper|fabric|forge|spigot|purpur|velocity/i.test((d.type || '') + ' ' + (d.display || '')); bouw(); }).catch(function () { SUPPORT[id] = false; });
+    }
+    return SUPPORT[id];
+  }
   function serverId() { var m = location.pathname.match(/^\/servers\/view\/([^\/]+)/); return m ? m[1] : null; }
 
   function bouw() {
@@ -1045,7 +1122,7 @@
     var panel = tabs.querySelector(':scope > .gg-tab');
     var btn = tb.querySelector(':scope > .gg-addons');
     if (panel && panel.dataset.id !== id) { panel.remove(); panel = null; if (btn) { btn.remove(); btn = null; } tabs.classList.remove('gg-open'); }
-    if (isAdmin && id && !btn) {
+    if (isAdmin && id && !btn && supported(id)) {
       btn = document.createElement('div');
       btn.className = 'tab-button inactive has-icon gg-addons';
       btn.innerHTML = '<span class="icon gg-addons-icon"></span><span class="title">Add-ons</span>';
