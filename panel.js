@@ -1,0 +1,426 @@
+/* GuusGrafie panel extensions. Loaded on every panel page via Nginx Proxy Manager (sub_filter). */
+(function () {
+  'use strict';
+
+  /* ================= styles ================= */
+  var css = document.createElement('style');
+  css.textContent = [
+    '.tab-buttons .gg-verborgen{display:none!important}',
+    '.gg-meer-icon::before{content:"\\F01D8";font-family:"Material Design Icons"}',
+    '.gg-addons-icon::before{content:"\\F0431";font-family:"Material Design Icons"}',
+    '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
+    '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
+    '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
+    '.gg-meer-item.actief{color:#c9a46a}',
+    '.gg-meer-item .icon{font-size:1.3rem}',
+    '.tabs > .gg-tab{display:none}',
+    '.tabs.gg-open > .tab{display:none!important}',
+    '.tabs.gg-open > .gg-tab{display:block}',
+    '.tabs.gg-open > .tab-buttons > .tab-button.active:not(.gg-addons){opacity:.55}',
+    '.gg-m{padding:1rem 0;color:#ece7de}',
+    '.gg-m-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}',
+    '.gg-m-title{font-size:1.25rem;font-weight:500}',
+    '.gg-m-sub{color:#8f8a82;font-size:.85rem}',
+    '.gg-m-note{padding:.8rem 1rem;border-radius:10px;background:rgba(184,147,90,.08);border:1px solid rgba(184,147,90,.25);margin-bottom:1rem;font-size:.9rem}',
+    '.gg-m-banner{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:.7rem 1rem;border-radius:10px;background:rgba(184,147,90,.15);border:1px solid rgba(184,147,90,.5);margin-bottom:1rem}',
+    '.gg-m-msg div{padding:.5rem .8rem;border-radius:8px;margin-bottom:.5rem;font-size:.9rem;background:#1c1c1f}',
+    '.gg-m-msg .err{color:#ff8a80}',
+    '.gg-m-msg .ok{color:#a5d6a7}',
+    '.gg-m-views{display:flex;gap:.5rem;margin-bottom:.8rem}',
+    '.gg-m-views button{background:none;border:1px solid rgba(255,255,255,.12);color:#ece7de;border-radius:999px;padding:.4rem 1rem;cursor:pointer;font:inherit}',
+    '.gg-m-views button.on{border-color:#b8935a;color:#c9a46a}',
+    '.gg-m-bar{display:flex;gap:.5rem;margin-bottom:1rem;flex-wrap:wrap}',
+    '.gg-m-bar input,.gg-m-bar select{background:#0f0f10;border:1px solid rgba(255,255,255,.15);color:#ece7de;border-radius:10px;padding:.6rem .8rem;font:inherit}',
+    '.gg-m-bar input{flex:1;min-width:180px}',
+    '.gg-m-row{display:flex;align-items:center;gap:.9rem;padding:.7rem;border-radius:12px;background:#161618;margin-bottom:.5rem}',
+    '.gg-m-row img,.gg-m-ph{width:42px;height:42px;border-radius:8px;flex:0 0 auto;object-fit:cover;background:#222}',
+    '.gg-m-info{flex:1;min-width:0}',
+    '.gg-m-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.gg-m-name a{color:inherit;text-decoration:none}',
+    '.gg-m-meta{color:#8f8a82;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.gg-m-desc{color:#b5afa6;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.gg-m-badge{display:inline-block;font-size:.7rem;padding:.05rem .45rem;border-radius:999px;border:1px solid rgba(255,255,255,.2);margin-left:.4rem;vertical-align:middle}',
+    '.gg-m-badge.upd{border-color:#b8935a;color:#c9a46a}',
+    '.gg-m-badge.off{color:#8f8a82}',
+    '.gg-m-act{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:flex-end}',
+    '.gg-m-btn{background:none;border:1px solid rgba(255,255,255,.18);color:#ece7de;border-radius:8px;padding:.4rem .8rem;cursor:pointer;font:inherit;font-size:.85rem;white-space:nowrap}',
+    '.gg-m-btn:hover{border-color:#b8935a}',
+    '.gg-m-btn.gold{background:#b8935a;border-color:#b8935a;color:#111}',
+    '.gg-m-btn.red:hover{border-color:#ff8a80;color:#ff8a80}',
+    '.gg-m-btn[disabled]{opacity:.5;cursor:default}',
+    '.gg-m-empty{color:#8f8a82;padding:1rem 0}',
+    '@media (max-width:600px){.gg-m-row{flex-wrap:wrap}.gg-m-act{width:100%;justify-content:flex-start}}'
+  ].join('');
+  document.head.appendChild(css);
+
+  /* ================= helpers ================= */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function num(n) { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
+  function api(path, opt) { opt = opt || {}; opt.credentials = 'include'; return fetch('/api' + path, opt); }
+  async function getJson(url) { var r = await fetch(url); if (!r.ok) throw new Error(url.split('?')[0].replace(/^https?:\/\//, '') + ' answered ' + r.status); return r.json(); }
+  function fpath(id, p) { return '/servers/' + id + '/file/' + p.split('/').map(encodeURIComponent).join('/'); }
+  async function listDir(id, p) { var r = await api(fpath(id, p) + (p ? '/' : '')); if (!r.ok) return null; var j = await r.json(); return Array.isArray(j) ? j.filter(function (f) { return f.name !== '..'; }) : []; }
+  async function putFile(id, p, body) { var r = await api(fpath(id, p), { method: 'PUT', body: body }); if (!r.ok) throw new Error('Could not write ' + p + ' (' + r.status + ')'); }
+  async function getBlob(id, p) { var r = await api(fpath(id, p)); if (!r.ok) throw new Error('Could not read ' + p + ' (' + r.status + ')'); return r.blob(); }
+  async function delFile(id, p) { var r = await api(fpath(id, p), { method: 'DELETE' }); if (!r.ok) throw new Error('Could not remove ' + p + ' (' + r.status + ')'); }
+  async function mkdir(id, p) { await api(fpath(id, p) + '?folder=true', { method: 'PUT' }); }
+
+  /* ================= server detection ================= */
+  async function detect(id) {
+    var def = await (await api('/servers/' + id + '/definition')).json();
+    var root = (await listDir(id, '')) || [];
+    var names = root.map(function (f) { return f.name.toLowerCase(); });
+    var has = function (s) { return names.some(function (n) { return n.indexOf(s) >= 0; }); };
+    var disp = (def.display || '').toLowerCase(), type = (def.type || '').toLowerCase();
+    var data = def.data || {};
+    var val = function (k) { return data[k] && data[k].value; };
+    var info = { mc: String(val('version') || val('game-version') || val('mcversion') || ''), kind: null, label: '', loaders: [], hangar: null, dir: 'plugins', anyVersion: false, note: '' };
+    function set(kind, label, loaders, hangar) { info.kind = kind; info.label = label; info.loaders = loaders; info.hangar = hangar; }
+    if (type.indexOf('minecraft') < 0 && !has('server.properties')) return null;
+    if (/velocity/.test(disp) || has('velocity')) { set('plugins', 'Velocity', ['velocity'], 'VELOCITY'); info.anyVersion = true; }
+    else if (/waterfall|bungee/.test(disp) || has('waterfall') || has('bungee')) { set('plugins', 'BungeeCord', ['bungeecord', 'waterfall'], 'WATERFALL'); info.anyVersion = true; }
+    else if (/mohist|arclight|magma|banner|cardboard|youer/.test(disp) || has('mohist') || has('arclight')) { set('plugins', 'Hybrid', ['spigot', 'bukkit'], 'PAPER'); info.note = 'This is a hybrid server: it runs plugins and mods. Plugins work here now; mod support is coming next.'; }
+    else if (/sponge/.test(disp) || has('sponge')) { set('plugins', 'Sponge', ['sponge'], null); info.note = 'Sponge only runs Sponge plugins, so only those are shown.'; }
+    else if (/purpur/.test(disp) || has('purpur')) set('plugins', 'Purpur', ['purpur', 'paper', 'spigot', 'bukkit'], 'PAPER');
+    else if (/paper|folia/.test(disp) || has('paper')) set('plugins', 'Paper', ['paper', 'spigot', 'bukkit'], 'PAPER');
+    else if (/spigot|bukkit/.test(disp) || has('spigot')) set('plugins', 'Spigot', ['spigot', 'bukkit'], null);
+    else if (/neoforge/.test(disp) || has('neoforge')) { set('mods', 'NeoForge', ['neoforge'], null); info.dir = 'mods'; }
+    else if (/forge/.test(disp) || has('forge')) { set('mods', 'Forge', ['forge'], null); info.dir = 'mods'; }
+    else if (/quilt/.test(disp) || has('quilt')) { set('mods', 'Quilt', ['quilt', 'fabric'], null); info.dir = 'mods'; }
+    else if (/fabric/.test(disp) || has('fabric')) { set('mods', 'Fabric', ['fabric'], null); info.dir = 'mods'; }
+    else { info.label = 'Vanilla'; }
+    return info;
+  }
+
+  /* ================= sources ================= */
+  async function mrSearch(q, info) {
+    var facets = [info.loaders.map(function (l) { return 'categories:' + l; })];
+    if (info.mc && !info.anyVersion) facets.push(['versions:' + info.mc]);
+    var j = await getJson('https://api.modrinth.com/v2/search?limit=20&index=' + (q ? 'relevance' : 'downloads') + '&query=' + encodeURIComponent(q) + '&facets=' + encodeURIComponent(JSON.stringify(facets)));
+    return j.hits.map(function (h) { return { source: 'modrinth', id: h.project_id, slug: h.slug, name: h.title, author: h.author, desc: h.description, icon: h.icon_url, downloads: h.downloads, url: 'https://modrinth.com/' + h.project_type + '/' + h.slug }; });
+  }
+  async function mrVersion(pid, info) {
+    var u = 'https://api.modrinth.com/v2/project/' + pid + '/version?loaders=' + encodeURIComponent(JSON.stringify(info.loaders));
+    if (info.mc && !info.anyVersion) u += '&game_versions=' + encodeURIComponent(JSON.stringify([info.mc]));
+    var vs = await getJson(u);
+    if (!vs.length) return null;
+    var v = vs.filter(function (x) { return x.version_type === 'release'; })[0] || vs[0];
+    var f = v.files.filter(function (x) { return x.primary; })[0] || v.files[0];
+    return { versionId: v.id, version: v.version_number, url: f.url, file: f.filename, deps: (v.dependencies || []).filter(function (d) { return d.dependency_type === 'required' && d.project_id; }).map(function (d) { return d.project_id; }), notes: [] };
+  }
+  async function mrProject(pid) {
+    var p = await getJson('https://api.modrinth.com/v2/project/' + pid);
+    return { source: 'modrinth', id: p.id, slug: p.slug, name: p.title, icon: p.icon_url, url: 'https://modrinth.com/' + p.project_type + '/' + p.slug };
+  }
+  async function hgSearch(q, info) {
+    if (!info.hangar) return [];
+    var u = 'https://hangar.papermc.io/api/v1/projects?limit=20&q=' + encodeURIComponent(q) + '&platform=' + info.hangar;
+    if (info.mc && !info.anyVersion) u += '&version=' + encodeURIComponent(info.mc);
+    var j = await getJson(u);
+    return (j.result || []).map(function (p) { return { source: 'hangar', id: 'hangar:' + p.namespace.owner + '/' + p.namespace.slug, slug: p.namespace.slug, name: p.name, author: p.namespace.owner, desc: p.description, icon: p.avatarUrl, downloads: (p.stats || {}).downloads, url: 'https://hangar.papermc.io/' + p.namespace.owner + '/' + p.namespace.slug }; });
+  }
+  async function hgVersion(slug, info) {
+    var u = 'https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(slug) + '/versions?limit=10&platform=' + info.hangar;
+    if (info.mc && !info.anyVersion) u += '&platformVersion=' + encodeURIComponent(info.mc);
+    var j = await getJson(u);
+    var list = j.result || [];
+    var v = list.filter(function (x) { return x.channel && x.channel.name === 'Release'; })[0] || list[0];
+    if (!v || !v.downloads || !v.downloads[info.hangar]) return null;
+    var d = v.downloads[info.hangar];
+    var deps = ((v.pluginDependencies || {})[info.hangar] || []).filter(function (x) { return x.required; }).map(function (x) { return x.name; });
+    return { versionId: v.name, version: v.name, url: d.downloadUrl, external: d.externalUrl, file: d.fileInfo ? d.fileInfo.name : slug + '-' + v.name + '.jar', deps: [], notes: deps.length ? ['also needs: ' + deps.join(', ')] : [] };
+  }
+  function latest(item, info) { return item.source === 'hangar' ? hgVersion(item.slug, info) : mrVersion(item.id, info); }
+
+  /* ================= manifest + backups ================= */
+  var MAN = '.gg-plugins.json';
+  async function loadMan(id, dir) {
+    try { var r = await api(fpath(id, dir + '/' + MAN)); if (!r.ok) return { files: {} }; var m = JSON.parse(await r.text()); m.files = m.files || {}; return m; } catch (e) { return { files: {} }; }
+  }
+  function saveMan(ctx) { return putFile(ctx.id, ctx.info.dir + '/' + MAN, new Blob([JSON.stringify(ctx.man, null, 1)], { type: 'application/json' })); }
+  async function backup(ctx, file) {
+    var dir = ctx.info.dir;
+    await mkdir(ctx.id, dir + '/.gg-backup');
+    var ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    await putFile(ctx.id, dir + '/.gg-backup/' + ts + '_' + file, await getBlob(ctx.id, dir + '/' + file));
+  }
+
+  /* ================= actions ================= */
+  async function install(ctx, item, seen) {
+    seen = seen || {};
+    if (seen[item.id]) return;
+    seen[item.id] = 1;
+    var info = ctx.info, dir = info.dir;
+    var v = await latest(item, info);
+    if (!v) throw new Error(item.name + ': no version for ' + info.label + (info.anyVersion ? '' : ' ' + info.mc));
+    if (!v.url) {
+      if (v.external) { window.open(v.external, '_blank'); throw new Error(item.name + ' is only available from an external site; its download page was opened.'); }
+      throw new Error(item.name + ': no download found');
+    }
+    var r = await fetch(v.url);
+    if (!r.ok) throw new Error(item.name + ': download failed (' + r.status + ')');
+    var blob = await r.blob();
+    await mkdir(ctx.id, dir);
+    var files = Object.keys(ctx.man.files);
+    var old = files.filter(function (f) { return ctx.man.files[f].id === item.id; })[0];
+    var existing = (ctx.files || []).map(function (f) { return f.name; });
+    if (old) { await backup(ctx, old); if (old !== v.file) await delFile(ctx.id, dir + '/' + old); delete ctx.man.files[old]; }
+    else if (existing.indexOf(v.file) >= 0) { await backup(ctx, v.file); }
+    await putFile(ctx.id, dir + '/' + v.file, blob);
+    ctx.man.files[v.file] = { source: item.source, id: item.id, slug: item.slug, name: item.name, icon: item.icon || '', url: item.url, version: v.version, versionId: v.versionId };
+    await saveMan(ctx);
+    ctx.changed = true;
+    msg(ctx, 'ok', (old ? 'Updated ' : 'Installed ') + item.name + ' ' + v.version + (v.notes.length ? ' — ' + v.notes.join('; ') : ''));
+    for (var i = 0; i < v.deps.length; i++) {
+      var dep = v.deps[i];
+      if (seen[dep] || files.some(function (f) { return ctx.man.files[f].id === dep; })) continue;
+      var dp = await mrProject(dep);
+      msg(ctx, 'ok', 'Also installing required dependency: ' + dp.name);
+      await install(ctx, dp, seen);
+    }
+  }
+  async function toggle(ctx, file) {
+    var dir = ctx.info.dir, on = !/\.disabled$/.test(file);
+    var target = on ? file + '.disabled' : file.replace(/\.disabled$/, '');
+    await putFile(ctx.id, dir + '/' + target, await getBlob(ctx.id, dir + '/' + file));
+    await delFile(ctx.id, dir + '/' + file);
+    if (ctx.man.files[file]) { ctx.man.files[target] = ctx.man.files[file]; delete ctx.man.files[file]; await saveMan(ctx); }
+    ctx.changed = true;
+    msg(ctx, 'ok', (on ? 'Disabled ' : 'Enabled ') + niceName(ctx, target));
+  }
+  async function remove(ctx, file) {
+    var dir = ctx.info.dir;
+    await backup(ctx, file);
+    await delFile(ctx.id, dir + '/' + file);
+    var name = niceName(ctx, file);
+    if (ctx.man.files[file]) { delete ctx.man.files[file]; await saveMan(ctx); }
+    ctx.changed = true;
+    msg(ctx, 'ok', 'Removed ' + name + ' (a copy is kept in ' + dir + '/.gg-backup)');
+  }
+  async function restart(ctx) {
+    await api('/servers/' + ctx.id + '/stop', { method: 'POST' });
+    for (var i = 0; i < 90; i++) { await sleep(1000); var s = await (await api('/servers/' + ctx.id + '/status')).json(); if (!s.running) break; }
+    var r = await api('/servers/' + ctx.id + '/start', { method: 'POST' });
+    if (!r.ok) throw new Error('Start failed (' + r.status + ')');
+  }
+  function niceName(ctx, file) { var m = ctx.man.files[file]; return m ? m.name : file.replace(/\.jar(\.disabled)?$/, ''); }
+
+  /* ================= UI ================= */
+  function msg(ctx, cls, text) {
+    var box = ctx.el.querySelector('.gg-m-msg');
+    var d = document.createElement('div');
+    d.className = cls; d.textContent = text;
+    box.appendChild(d);
+    while (box.children.length > 4) box.removeChild(box.firstChild);
+  }
+  async function busy(ctx, btn, label, fn) {
+    var old = btn.textContent;
+    btn.disabled = true; btn.textContent = label;
+    try { await fn(); } catch (e) { msg(ctx, 'err', e.message || String(e)); }
+    btn.disabled = false; btn.textContent = old;
+    await refresh(ctx);
+  }
+  function rowHtml(it, actions, extra) {
+    return '<div class="gg-m-row">' + (it.icon ? '<img src="' + esc(it.icon) + '" alt="" loading="lazy">' : '<div class="gg-m-ph"></div>') +
+      '<div class="gg-m-info"><div class="gg-m-name">' + (it.url ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.name) + '</a>' : esc(it.name)) + (extra || '') + '</div>' +
+      '<div class="gg-m-meta">' + esc(it.meta || '') + '</div>' + (it.desc ? '<div class="gg-m-desc">' + esc(it.desc) + '</div>' : '') + '</div>' +
+      '<div class="gg-m-act">' + actions + '</div></div>';
+  }
+  async function refresh(ctx) {
+    ctx.files = ((await listDir(ctx.id, ctx.info.dir)) || []).filter(function (f) { return f.isFile && /\.jar(\.disabled)?$/i.test(f.name); });
+    ctx.man = await loadMan(ctx.id, ctx.info.dir);
+    var st = await (await api('/servers/' + ctx.id + '/status')).json().catch(function () { return {}; });
+    var banner = ctx.el.querySelector('.gg-m-banner');
+    banner.style.display = ctx.changed && st.running ? 'flex' : 'none';
+    ctx.el.querySelector('[data-v=installed]').textContent = 'Installed (' + ctx.files.length + ')';
+    if (ctx.view === 'installed') renderInstalled(ctx); else renderResults(ctx);
+  }
+  function renderResults(ctx) {
+    var list = ctx.el.querySelector('.gg-m-list');
+    var have = {};
+    Object.keys(ctx.man.files).forEach(function (f) { have[ctx.man.files[f].id] = 1; });
+    if (!ctx.results) { list.innerHTML = '<div class="gg-m-empty">Loading…</div>'; return; }
+    if (!ctx.results.length) { list.innerHTML = '<div class="gg-m-empty">Nothing found for ' + esc(ctx.info.label) + (ctx.info.anyVersion ? '' : ' ' + esc(ctx.info.mc)) + '.</div>'; return; }
+    list.innerHTML = ctx.results.map(function (it, i) {
+      it.meta = 'by ' + (it.author || '?') + ' · ' + num(it.downloads) + ' downloads · ' + (it.source === 'hangar' ? 'Hangar' : 'Modrinth');
+      return rowHtml(it, have[it.id] ? '<button class="gg-m-btn" disabled>Installed</button>' : '<button class="gg-m-btn gold" data-i="' + i + '">Install</button>');
+    }).join('');
+    list.querySelectorAll('button[data-i]').forEach(function (b) {
+      b.onclick = function () { busy(ctx, b, 'Installing…', function () { return install(ctx, ctx.results[+b.dataset.i]); }); };
+    });
+  }
+  function renderInstalled(ctx) {
+    var list = ctx.el.querySelector('.gg-m-list');
+    if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
+    list.innerHTML = ctx.files.map(function (f, i) {
+      var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + (m.source === 'hangar' ? 'Hangar' : 'Modrinth') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: 'added by hand · ' + f.name };
+      var upd = m && ctx.updates[f.name];
+      var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
+      var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
+        '<button class="gg-m-btn" data-a="tog" data-i="' + i + '">' + (off ? 'Enable' : 'Disable') + '</button>' +
+        '<button class="gg-m-btn red" data-a="rem" data-i="' + i + '">Remove</button>';
+      return rowHtml(it, acts, badge);
+    }).join('');
+    list.querySelectorAll('button[data-a]').forEach(function (b) {
+      var f = ctx.files[+b.dataset.i].name;
+      b.onclick = function () {
+        if (b.dataset.a === 'upd') busy(ctx, b, 'Updating…', function () { var m = ctx.man.files[f]; return install(ctx, { source: m.source, id: m.id, slug: m.slug, name: m.name, icon: m.icon, url: m.url }).then(function () { delete ctx.updates[f]; }); });
+        if (b.dataset.a === 'tog') busy(ctx, b, '…', function () { return toggle(ctx, f); });
+        if (b.dataset.a === 'rem') {
+          if (b.dataset.sure) busy(ctx, b, 'Removing…', function () { return remove(ctx, f); });
+          else { b.dataset.sure = 1; b.textContent = 'Sure? Click again'; setTimeout(function () { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Remove'; } }, 4000); }
+        }
+      };
+    });
+  }
+  async function search(ctx) {
+    var q = ctx.el.querySelector('.gg-m-bar input').value.trim();
+    var src = ctx.el.querySelector('.gg-m-bar select').value;
+    ctx.results = null; renderResults(ctx);
+    var token = ctx.searchToken = {};
+    var parts = await Promise.all([
+      src === 'hangar' ? [] : mrSearch(q, ctx.info).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }),
+      src === 'modrinth' ? [] : hgSearch(q, ctx.info).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; })
+    ]);
+    if (token !== ctx.searchToken) return;
+    var seen = {}, out = [], a = parts[0], b = parts[1];
+    for (var i = 0; i < Math.max(a.length, b.length); i++) {
+      [a[i], b[i]].forEach(function (it) { if (!it) return; var k = it.name.toLowerCase().replace(/[^a-z0-9]/g, ''); if (seen[k]) return; seen[k] = 1; out.push(it); });
+    }
+    ctx.results = out;
+    renderResults(ctx);
+  }
+  async function checkUpdates(ctx) {
+    ctx.updates = {};
+    var names = Object.keys(ctx.man.files);
+    await Promise.all(names.map(async function (f) {
+      var m = ctx.man.files[f];
+      try { var v = await latest(m, ctx.info); if (v && v.versionId !== m.versionId) ctx.updates[f] = v.version; } catch (e) { }
+    }));
+    if (ctx.view === 'installed') renderInstalled(ctx);
+  }
+
+  async function buildPanel(panel, id) {
+    panel.innerHTML = '<div class="gg-m"><div class="gg-m-empty">Detecting server type…</div></div>';
+    var info;
+    try { info = await detect(id); } catch (e) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">Could not read this server: ' + esc(e.message) + '</div></div>'; return; }
+    if (!info) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">This is not a Minecraft server.</div></div>'; return; }
+    var head = '<div class="gg-m-head"><div><div class="gg-m-title">' + (info.kind === 'mods' ? 'Mods' : 'Plugins') + '</div><div class="gg-m-sub">Detected: ' + esc(info.label) + (info.mc && !info.anyVersion ? ' ' + esc(info.mc) : '') + (info.kind ? ' · files go to /' + esc(info.dir) : '') + '</div></div></div>';
+    if (info.kind !== 'plugins') {
+      panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">' + (info.kind === 'mods' ? 'Mod support for ' + esc(info.label) + ' is the next step and is not ready yet.' : 'Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.') + '</div></div>';
+      return;
+    }
+    panel.innerHTML = '<div class="gg-m">' + head +
+      (info.note ? '<div class="gg-m-note">' + esc(info.note) + '</div>' : '') +
+      '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div>' +
+      '<div class="gg-m-msg"></div>' +
+      '<div class="gg-m-views"><button data-v="browse" class="on">Browse</button><button data-v="installed">Installed</button></div>' +
+      '<div class="gg-m-bar"><input type="search" placeholder="Search plugins…"><select><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + '</select></div>' +
+      '<div class="gg-m-list"></div></div>';
+    var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], updates: {}, view: 'browse', results: null, changed: false };
+    panel.ggCtx = ctx;
+    var bar = panel.querySelector('.gg-m-bar'), timer;
+    bar.querySelector('input').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { search(ctx); }, 350); });
+    bar.querySelector('select').addEventListener('change', function () { search(ctx); });
+    panel.querySelectorAll('.gg-m-views button').forEach(function (b) {
+      b.onclick = function () {
+        ctx.view = b.dataset.v;
+        panel.querySelectorAll('.gg-m-views button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        bar.style.display = ctx.view === 'browse' ? '' : 'none';
+        refresh(ctx);
+        if (ctx.view === 'installed') checkUpdates(ctx);
+      };
+    });
+    var rb = panel.querySelector('.gg-m-banner button');
+    rb.onclick = function () { busy(ctx, rb, 'Restarting…', function () { return restart(ctx).then(function () { ctx.changed = false; msg(ctx, 'ok', 'Server restarted.'); }); }); };
+    await refresh(ctx);
+    search(ctx);
+  }
+
+  /* ================= tabs: "Meer" group + Add-ons ================= */
+  var GROEP = ['icon-users', 'icon-sftp', 'icon-backup', 'icon-admin'];
+  var menu = null;
+  function sluit() { if (menu) { menu.remove(); menu = null; } }
+  function openMenu(meer) {
+    var groep = [].slice.call(meer.parentNode.querySelectorAll('.gg-verborgen'));
+    menu = document.createElement('div');
+    menu.className = 'gg-meer-menu';
+    groep.forEach(function (b) {
+      var it = document.createElement('div');
+      it.className = 'gg-meer-item' + (b.classList.contains('active') && !meer.closest('.tabs').classList.contains('gg-open') ? ' actief' : '');
+      it.innerHTML = b.innerHTML;
+      it.addEventListener('click', function () { b.click(); sluit(); });
+      menu.appendChild(it);
+    });
+    document.body.appendChild(menu);
+    var r = meer.getBoundingClientRect();
+    menu.style.top = (r.bottom + 6) + 'px';
+    menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
+  }
+  function serverId() { var m = location.pathname.match(/^\/servers\/view\/([^\/]+)/); return m ? m[1] : null; }
+
+  function bouw() {
+    var tabs = document.querySelector('.tabs');
+    var tb = tabs && tabs.querySelector(':scope > .tab-buttons');
+    if (!tb) { sluit(); return; }
+    var id = serverId();
+    var vue = [].slice.call(tb.querySelectorAll(':scope > .tab-button:not(.gg-meer):not(.gg-addons)'));
+    vue.forEach(function (b) {
+      if (!b.ggBound) { b.ggBound = true; b.addEventListener('click', function () { tabs.classList.remove('gg-open'); if (location.hash === '#addons') history.replaceState(null, '', location.pathname + location.search); }); }
+    });
+    var groep = vue.filter(function (b) { return GROEP.some(function (c) { return b.querySelector('.icon.' + c); }); });
+    var isAdmin = vue.some(function (b) { return b.querySelector('.icon.icon-admin'); });
+
+    /* Add-ons tab (admins only, server pages only) */
+    var panel = tabs.querySelector(':scope > .gg-tab');
+    var btn = tb.querySelector(':scope > .gg-addons');
+    if (panel && panel.dataset.id !== id) { panel.remove(); panel = null; if (btn) { btn.remove(); btn = null; } tabs.classList.remove('gg-open'); }
+    if (isAdmin && id && !btn) {
+      btn = document.createElement('div');
+      btn.className = 'tab-button inactive has-icon gg-addons';
+      btn.innerHTML = '<span class="icon gg-addons-icon"></span><span class="title">Add-ons</span>';
+      btn.addEventListener('click', function () {
+        tabs.classList.add('gg-open');
+        history.replaceState(null, '', location.pathname + location.search + '#addons');
+        if (!panel.dataset.built) { panel.dataset.built = 1; buildPanel(panel, id); }
+      });
+      var meerNow = tb.querySelector(':scope > .gg-meer');
+      tb.insertBefore(btn, meerNow);
+      panel = document.createElement('div');
+      panel.className = 'gg-tab';
+      panel.dataset.id = id;
+      tabs.appendChild(panel);
+      if (location.hash === '#addons') btn.click();
+    }
+    if (btn) {
+      var open = tabs.classList.contains('gg-open');
+      if (btn.classList.contains('active') !== open) { btn.classList.toggle('active', open); btn.classList.toggle('inactive', !open); }
+    }
+
+    /* "Meer" group */
+    if (groep.length >= 2) {
+      groep.forEach(function (b) { if (!b.classList.contains('gg-verborgen')) b.classList.add('gg-verborgen'); });
+      var meer = tb.querySelector(':scope > .gg-meer');
+      if (!meer) {
+        meer = document.createElement('div');
+        meer.className = 'tab-button inactive has-icon gg-meer';
+        meer.innerHTML = '<span class="icon gg-meer-icon"></span><span class="title">Meer</span>';
+        meer.addEventListener('click', function (e) { e.stopPropagation(); if (menu) sluit(); else openMenu(meer); });
+        tb.appendChild(meer);
+      } else if (meer !== tb.lastElementChild) { tb.appendChild(meer); }
+      var actief = !tabs.classList.contains('gg-open') && groep.some(function (b) { return b.classList.contains('active'); });
+      if (meer.classList.contains('active') !== actief) { meer.classList.toggle('active', actief); meer.classList.toggle('inactive', !actief); }
+    }
+  }
+
+  var gepland = false;
+  new MutationObserver(function () {
+    if (gepland) return;
+    gepland = true;
+    requestAnimationFrame(function () { gepland = false; bouw(); });
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('click', function (e) { if (menu && !menu.contains(e.target)) sluit(); });
+  addEventListener('resize', sluit);
+})();

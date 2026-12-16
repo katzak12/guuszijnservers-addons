@@ -1,0 +1,9 @@
+#!/bin/sh
+# Downloads Paper via the PaperMC fill v3 API: paper-download <version> <build|latest>
+# Install to /usr/local/bin and use it as a PufferPanel install step:
+#   {"type": "command", "commands": ["paper-download ${version} ${build}"]}
+# (The old api.papermc.io v2 download URLs now return 410 Gone.)
+set -e
+U=$(curl -fsSL https://fill.papermc.io/v3/projects/paper/versions/$1/builds/${2:-latest} | jq -r ".downloads[\"server:default\"].url")
+curl -fsSL -o paper.jar "$U"
+echo paper.jar gedownload: $U

@@ -1,0 +1,33 @@
+# GuusZijnServers Add-ons
+
+Small add-ons for a self-hosted [PufferPanel](https://pufferpanel.com) 3 game server panel. They do not modify PufferPanel itself: a reverse proxy (Nginx Proxy Manager) injects one script into the panel page.
+
+## What it adds
+
+- **Add-ons tab** on every Minecraft server (admins only)
+  - Detects the server type and Minecraft version (Paper, Purpur, Spigot, Velocity, BungeeCord, Sponge, hybrids; Fabric/Forge/NeoForge/Quilt are detected, mod support is in progress).
+  - Search and install plugins with required dependencies.
+  - Installed list with update check, enable/disable and remove.
+  - Every update or removal first keeps a copy in `plugins/.gg-backup`.
+  - "Restart now" prompt after changes while the server is running.
+  - Uses the panel's own login session and file API, so it can only touch servers the logged-in user may manage.
+- **"Meer" tab** that groups Users, SFTP, Backups and Admin into one dropdown.
+- **Loading screen** instead of the white flash while the panel loads.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `panel.js` | The add-on script loaded into every panel page |
+| `nginx/advanced-config.conf` | Nginx Proxy Manager snippet that injects the script and loading screen and serves `/gg/panel.js` |
+| `scripts/paper-download` | Install-step helper that downloads Paper through PaperMC's current download API |
+
+## Install
+
+1. Copy `panel.js` to Nginx Proxy Manager's data volume as `data/gg/panel.js`.
+2. Add the contents of `nginx/advanced-config.conf` to the proxy host of the panel (Advanced tab).
+3. Reload the panel.
+
+## Status
+
+Personal project for one server, single admin. Mods and modpacks are next.
