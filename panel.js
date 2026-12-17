@@ -34,6 +34,9 @@
     '.gg-m-views{display:flex;gap:.5rem;margin-bottom:.8rem}',
     '.gg-m-views button{background:none;border:1px solid rgba(255,255,255,.12);color:#ece7de;border-radius:999px;padding:.4rem 1rem;cursor:pointer;font:inherit}',
     '.gg-m-views button.on{border-color:#b8935a;color:#c9a46a}',
+    '.gg-m-modewrap{position:relative;display:inline-flex;margin-left:-.4rem}.gg-m-views .gg-m-mode{padding:.4rem .6rem}',
+    '.gg-m-modes{position:absolute;top:calc(100% + 4px);left:0;z-index:20;display:flex;flex-direction:column;min-width:150px;padding:4px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:10px}',
+    '.gg-m-modes[hidden]{display:none}.gg-m-views .gg-m-modes button{border:0;border-radius:6px;text-align:left;padding:.45rem .7rem}.gg-m-views .gg-m-modes button:hover{background:rgba(184,147,90,.12)}',
     '.gg-m-bar{display:flex;gap:.5rem;margin-bottom:1rem;flex-wrap:wrap}',
     '.gg-m-bar input,.gg-m-bar select{background:#0f0f10;border:1px solid rgba(255,255,255,.15);color:#ece7de;border-radius:10px;padding:.6rem .8rem;font:inherit}',
     '.gg-m-bar input{flex:1;min-width:180px}',
@@ -239,7 +242,7 @@
   }
   /* GitHub releases and Jenkins builds. Their downloads go through the panel's own /gg/fetch/ proxy (Nginx Proxy Manager,
      logged-in users only) because those sites do not allow downloads from a browser page. */
-  function fileBase(name) { return norm(String(name).replace(/\.jar(\.disabled)?$/i, '').replace(/[-_ ]v?\d[\w.+-]*$/, '')); }
+  function fileBase(name) { return norm(String(name).replace(/\.(jar|zip)(\.disabled)?$/i, '').replace(/[-_ ]v?\d[\w.+-]*$/, '')); }
   function viaProxy(path) { return path.split('/').map(function (x) { return encodeURIComponent(decodeURIComponent(x)); }).join('/'); }
   var JENKINS = [
     { match: /^essentialsx/, name: 'EssentialsX', base: '/gg/fetch/ender/job/EssentialsX/', page: 'https://ci.ender.zone/job/EssentialsX/' }
@@ -479,6 +482,7 @@
     if (seen[item.id]) return;
     seen[item.id] = 1;
     var info = ctx.info, dir = info.dir;
+    if (info.kind === 'datapacks' && !ctx.dirMade) { await mkdir(ctx.id, dir); ctx.dirMade = 1; }
     var v = await latest(item, info);
     if (!v) throw new Error(item.name + ': no version for ' + info.label + (info.anyVersion ? '' : ' ' + info.mc));
     if (!v.url) {
@@ -531,7 +535,7 @@
     var r = await api('/servers/' + ctx.id + '/start', { method: 'POST' });
     if (!r.ok) throw new Error('Start failed (' + r.status + ')');
   }
-  function niceName(ctx, file) { var m = ctx.man.files[file]; return m ? m.name : file.replace(/\.jar(\.disabled)?$/, ''); }
+  function niceName(ctx, file) { var m = ctx.man.files[file]; return m ? m.name : file.replace(/\.(jar|zip)(\.disabled)?$/, ''); }
 
   /* ================= server jar updates (Paper builds of the same Minecraft version) ================= */
   // Only newer builds of the same Minecraft version: switching versions can break worlds and plugins.
@@ -1041,7 +1045,7 @@
       (it.updated ? '<div class="gg-c-stat">⟳ ' + ago(it.updated) + '</div>' : '') + button + '</div></div>';
   }
   async function refresh(ctx) {
-    ctx.files = ((await listDir(ctx.id, ctx.info.dir)) || []).filter(function (f) { return f.isFile && /\.jar(\.disabled)?$/i.test(f.name); });
+    ctx.files = ((await listDir(ctx.id, ctx.info.dir)) || []).filter(function (f) { return f.isFile && (ctx.info.kind === 'datapacks' ? /\.zip(\.disabled)?$/i : /\.jar(\.disabled)?$/i).test(f.name); });
     ctx.man = await loadMan(ctx.id, ctx.info.dir);
     var st = await (await api('/servers/' + ctx.id + '/status')).json().catch(function () { return {}; });
     var banner = ctx.el.querySelector('.gg-m-banner');
@@ -1089,7 +1093,7 @@
     if (!ctx.files.length) { list.innerHTML = '<div class="gg-m-empty">No ' + esc(ctx.info.dir) + ' installed yet.</div>'; return; }
     list.innerHTML = ctx.files.map(function (f, i) {
       var m = ctx.man.files[f.name], off = /\.disabled$/.test(f.name);
-      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + SOURCE_NAME[m.source] + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.jar(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : 'added by hand, not found on Modrinth, Hangar, SpigotMC or GitHub · ') + f.name };
+      var it = m ? { name: m.name, icon: m.icon, url: m.url, meta: m.version + ' · ' + SOURCE_NAME[m.source] + (m.byName && !m.versionId ? ' · matched by name' : '') } : { name: f.name.replace(/\.(jar|zip)(\.disabled)?$/, ''), meta: (ctx.identifying ? 'checking… · ' : ctx.info.kind === 'datapacks' ? 'added by hand, not found on Modrinth · ' : 'added by hand, not found on Modrinth, Hangar, SpigotMC or GitHub · ') + f.name };
       var upd = m && ctx.updates[f.name];
       var badge = (off ? '<span class="gg-m-badge off">disabled</span>' : '') + (upd ? '<span class="gg-m-badge upd">update ' + esc(upd) + '</span>' : '');
       var acts = (upd ? '<button class="gg-m-btn gold" data-a="upd" data-i="' + i + '">Update</button>' : '') +
@@ -1159,23 +1163,32 @@
     if (ctx.view === 'installed') renderInstalled(ctx);
   }
 
-  async function buildPanel(panel, id) {
+  // data packs live in <level-name>/datapacks and come from Modrinth only
+  async function dpInfo(id, info) {
+    var lvl = 'world';
+    try { var m = (await (await api(fpath(id, 'server.properties'))).text()).match(/^level-name=(.+)$/m); if (m && m[1].trim()) lvl = m[1].trim(); } catch (e) { }
+    return Object.assign({}, info, { kind: 'datapacks', loaders: ['datapack'], hangar: null, spigot: false, dir: lvl + '/datapacks', anyVersion: false, note: '' });
+  }
+  async function buildPanel(panel, id, mode) {
     panel.innerHTML = '<div class="gg-m"><div class="gg-m-empty">Detecting server type…</div></div>';
     var info;
     try { info = await detect(id); } catch (e) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">Could not read this server: ' + esc(e.message) + '</div></div>'; return; }
     if (!info) { panel.innerHTML = '<div class="gg-m"><div class="gg-m-note">This server has no add-on support yet.</div></div>'; return; }
     if (info.kind === 'tmod') return buildTmod(panel, id, info);
-    var head = '<div class="gg-m-head"><div><div class="gg-m-title">' + (info.kind === 'mods' ? 'Mods' : 'Plugins') + '</div><div class="gg-m-sub">Detected: ' + esc(info.label) + (info.mc && !info.anyVersion ? ' ' + esc(info.mc) : '') + (info.kind ? ' · files go to /' + esc(info.dir) : '') + '</div></div></div>';
+    var canDp = !/Velocity|BungeeCord/.test(info.label), main = info.kind === 'mods' ? 'Mods' : 'Plugins', hasMain = !!info.kind;
+    if (canDp && (mode === 'datapacks' || !info.kind)) info = await dpInfo(id, info);
+    var head = '<div class="gg-m-head"><div><div class="gg-m-title">' + (info.kind === 'datapacks' ? 'Data packs' : main) + '</div><div class="gg-m-sub">Detected: ' + esc(info.label) + (info.mc && !info.anyVersion ? ' ' + esc(info.mc) : '') + (info.kind ? ' · files go to /' + esc(info.dir) : '') + '</div></div></div>';
     if (!info.kind) {
       panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-note">Vanilla Minecraft cannot load plugins or mods. Use a Paper server for plugins, or Fabric/Forge for mods.</div></div>';
       return;
     }
-    var word = info.kind === 'mods' ? 'mods' : 'plugins';
+    var word = info.kind === 'datapacks' ? 'data packs' : info.kind === 'mods' ? 'mods' : 'plugins';
+    var modeMenu = canDp && hasMain ? '<span class="gg-m-modewrap"><button class="gg-m-mode" title="Switch between ' + main.toLowerCase() + ' and data packs">▾</button><span class="gg-m-modes" hidden><button data-mode="">' + main + '</button><button data-mode="datapacks">Data packs</button></span></span>' : '';
     panel.innerHTML = '<div class="gg-m">' + head + '<div class="gg-m-jar"></div>' +
       (info.note ? '<div class="gg-m-note">' + esc(info.note) + '</div>' : '') +
       '<div class="gg-m-banner"><span>Changes take effect after a restart.</span><button class="gg-m-btn gold">Restart now</button></div>' +
       '<div class="gg-m-msg"></div>' +
-      '<div class="gg-m-views"><button data-v="browse" class="on">Browse ' + word + '</button>' + (info.kind === 'mods' ? '<button data-v="packs">Modpacks</button>' : '') + '<button data-v="installed">Installed</button></div>' +
+      '<div class="gg-m-views"><button data-v="browse" class="on">Browse ' + word + '</button>' + modeMenu + (info.kind === 'mods' ? '<button data-v="packs">Modpacks</button>' : '') + '<button data-v="installed">Installed</button></div>' +
       '<div class="gg-m-bar"><input type="search" placeholder="Search ' + word + '…">' +
       '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + CAT_ICON[c] + ' ' + catLabel(c) + '</option>'; }).join('') + '</select>' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
@@ -1186,11 +1199,18 @@
     var bar = panel.querySelector('.gg-m-bar'), timer;
     bar.querySelector('input').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { search(ctx); }, 350); });
     bar.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { search(ctx); }); });
-    panel.querySelectorAll('.gg-m-views button').forEach(function (b) {
+    var mb = panel.querySelector('.gg-m-mode');
+    if (mb) {
+      var ml = panel.querySelector('.gg-m-modes');
+      mb.onclick = function (e) { e.stopPropagation(); ml.hidden = !ml.hidden; };
+      document.addEventListener('click', function () { ml.hidden = true; });
+      ml.querySelectorAll('button').forEach(function (o) { if (o.dataset.mode === (info.kind === 'datapacks' ? 'datapacks' : '')) o.className = 'on'; o.onclick = function () { panel.ggMode = o.dataset.mode; buildPanel(panel, id, o.dataset.mode); }; });
+    }
+    panel.querySelectorAll('.gg-m-views button[data-v]').forEach(function (b) {
       b.onclick = function () {
         ctx.view = b.dataset.v;
         var d = panel.querySelector('.gg-m-detail'); d.style.display = 'none'; d.innerHTML = ''; panel.querySelector('.gg-m-list').style.display = '';
-        panel.querySelectorAll('.gg-m-views button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        panel.querySelectorAll('.gg-m-views button[data-v]').forEach(function (x) { x.classList.toggle('on', x === b); });
         bar.style.display = ctx.view === 'installed' ? 'none' : '';
         bar.querySelector('.gg-m-src').style.display = ctx.view === 'packs' ? 'none' : '';
         bar.querySelector('input').placeholder = ctx.view === 'packs' ? 'Search modpacks…' : 'Search ' + word + '…';
@@ -1214,7 +1234,7 @@
       } catch (e) { }
     }
     search(ctx);
-    if (info.kind === 'mods') showPack(ctx); else checkJar(ctx);
+    if (info.kind === 'mods') showPack(ctx); else if (info.kind !== 'datapacks') checkJar(ctx);
   }
 
   /* ================= tabs: "Meer" group + Add-ons ================= */
@@ -1273,7 +1293,7 @@
       btn.addEventListener('click', function () {
         tabs.classList.add('gg-open');
         history.replaceState(null, '', location.pathname + location.search + '#addons');
-        if (!panel.dataset.built) { panel.dataset.built = 1; buildPanel(panel, id); }
+        if (!panel.dataset.built) { panel.dataset.built = 1; buildPanel(panel, id, panel.ggMode); }
       });
       var meerNow = tb.querySelector(':scope > .gg-meer');
       tb.insertBefore(btn, meerNow);
