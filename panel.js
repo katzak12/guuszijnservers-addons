@@ -1202,7 +1202,7 @@
     await Promise.all(names.map(async function (f) {
       var m = ctx.man.files[f];
       try {
-        if (!m.published && m.versionId) { // older entries: look up when the installed version was published
+        if (!m.published && m.versionId && m.source !== 'vanillatweaks') { // older entries: look up when the installed version was published
           var cur = m.source === 'hangar' ? await getJson('https://hangar.papermc.io/api/v1/projects/' + encodeURIComponent(m.slug) + '/versions/' + encodeURIComponent(m.versionId))
             : m.source === 'spigot' ? await getJson(SPIGET + '/resources/' + m.slug + '/versions/' + m.versionId)
             : await getJson('https://api.modrinth.com/v2/version/' + m.versionId);
