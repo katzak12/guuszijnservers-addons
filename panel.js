@@ -211,6 +211,41 @@
     return { versionId: v.name, version: v.name, published: v.createdAt, url: d.downloadUrl, external: d.externalUrl, file: d.fileInfo ? d.fileInfo.name : slug + '-' + v.name + '.jar', deps: [], notes: deps.length ? ['also needs: ' + deps.join(', ')] : [] };
   }
   /* SpigotMC via the Spiget API (search + versions); jars come from Spiget's CDN, which allows browser downloads. */
+  // Vanilla Tweaks: no CORS, so everything goes through the NPM proxy at /gg/fetch/vt/
+  var VT = '/gg/fetch/vt/', vtCache = {};
+  var VT_FILE = /^(.+) v([\d.]+) \(MC [\d.]+\)\.zip(\.disabled)?$/i;
+  function vtVer(mc) { return String(mc || '').split('.').slice(0, 2).join('.'); }
+  function vtIcon(ver, name) { return 'https://vanillatweaks.net/assets/resources/icons/datapacks/' + ver + '/' + encodeURIComponent(name) + '.png'; }
+  async function vtPacks(mc) {
+    var ver = vtVer(mc);
+    if (!vtCache[ver]) vtCache[ver] = getJson(VT + 'assets/resources/json/' + ver + '/dpcategories.json').then(function (j) {
+      var out = [];
+      j.categories.forEach(function (c) { c.packs.forEach(function (p) { out.push({ source: 'vanillatweaks', id: 'vt:' + p.name, slug: p.name, name: p.display, author: 'Vanilla Tweaks', desc: p.description, icon: vtIcon(ver, p.name), updated: p.lastupdated ? new Date(p.lastupdated * 1000).toISOString() : '', cats: [], mc: mc, url: 'https://vanillatweaks.net/picker/datapacks/', vtCat: c.category, vtVersion: p.version }); }); });
+      return out;
+    }).catch(function (e) { delete vtCache[ver]; throw e; });
+    return vtCache[ver];
+  }
+  async function vtSearch(q, info, sort, offset, cat) {
+    if (info.kind !== 'datapacks' || cat) return []; // its categories do not map to Modrinth's
+    var all = (await vtPacks(info.mc)).filter(function (p) { return !q || (p.name + ' ' + p.desc).toLowerCase().indexOf(q.toLowerCase()) >= 0; });
+    if (sort === 'newest' || sort === 'updated') all = all.slice().sort(function (a, b) { return a.updated < b.updated ? 1 : -1; });
+    return all.slice(offset || 0, (offset || 0) + PAGE);
+  }
+  async function vtVersion(item, info) {
+    var p = (await vtPacks(info.mc)).filter(function (x) { return x.slug === item.slug; })[0];
+    if (!p) return null;
+    var ver = vtVer(info.mc);
+    return { versionId: p.vtVersion, version: p.vtVersion, published: '', url: VT, file: p.slug + ' v' + p.vtVersion + ' (MC ' + ver + ').zip', deps: [], notes: [],
+      getBlob: async function () { // the site zips the chosen packs on request; the pack is one zip inside that zip
+        var r = await fetch(VT + 'assets/server/zipdatapacks.php', { method: 'POST', body: new URLSearchParams({ packs: JSON.stringify({ [p.vtCat.toLowerCase()]: [p.slug] }), version: ver }) });
+        var j = await r.json();
+        if (j.status !== 'success') throw new Error(item.name + ': Vanilla Tweaks could not build the pack');
+        var buf = await (await fetch(VT + j.link.replace(/^\//, ''))).arrayBuffer();
+        var e = zipEntries(buf).filter(function (x) { return /\.zip$/i.test(x.name); })[0];
+        if (!e) throw new Error(item.name + ': unexpected download from Vanilla Tweaks');
+        return new Blob([await zipRead(buf, e)]);
+      } };
+  }
   var SPIGET = 'https://api.spiget.org/v2';
   var SPIGET_SORT = { relevance: '-downloads', downloads: '-downloads', follows: '-likes', newest: '-releaseDate', updated: '-updateDate' };
   function spItem(r) {
@@ -263,12 +298,13 @@
     var ver = art.fileName.replace(/\.jar$/i, '').replace(/^.*?[-_ ](?=v?\d)/, '');
     return { versionId: String(b.number), version: ver, published: b.timestamp ? new Date(b.timestamp).toISOString() : '', url: viaProxy(j.base + 'lastSuccessfulBuild/artifact/' + art.relativePath), file: art.fileName, deps: [], notes: [] };
   }
-  var SOURCE_NAME = { modrinth: 'Modrinth', hangar: 'Hangar', spigot: 'SpigotMC', github: 'GitHub', jenkins: 'Jenkins' };
+  var SOURCE_NAME = { modrinth: 'Modrinth', hangar: 'Hangar', spigot: 'SpigotMC', github: 'GitHub', jenkins: 'Jenkins', vanillatweaks: 'Vanilla Tweaks' };
   function latest(item, info) {
     if (item.source === 'hangar') return hgVersion(item.slug, info);
     if (item.source === 'spigot') return spVersion(item.slug);
     if (item.source === 'github') return ghVersion(item);
     if (item.source === 'jenkins') return jkVersion(item);
+    if (item.source === 'vanillatweaks') return vtVersion(item, info);
     return mrVersion(item.id, info);
   }
 
@@ -394,6 +430,17 @@
   // Recognises jars that were not installed through this tab: exact hash (Modrinth, Hangar), then the name inside the jar.
   async function identify(ctx) {
     if (ctx.identifying) return 0;
+    if (ctx.info.kind === 'datapacks') {
+      var vtNew = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && VT_FILE.test(f.name); });
+      if (vtNew.length) {
+        var packs = await vtPacks(ctx.info.mc).catch(function () { return []; });
+        vtNew.forEach(function (f) {
+          var m = f.name.match(VT_FILE), p = packs.filter(function (x) { return x.slug === m[1].toLowerCase(); })[0];
+          if (p) ctx.man.files[f.name] = { source: 'vanillatweaks', id: p.id, slug: p.slug, name: p.name, icon: p.icon, url: p.url, version: m[2], versionId: m[2], published: '' };
+        });
+        await saveMan(ctx);
+      }
+    }
     var checked0 = ctx.man.checkedV === CHECK_VERSION ? (ctx.man.checked || {}) : {};
     var dir = ctx.info.dir;
     var todo = ctx.files.filter(function (f) {
@@ -482,16 +529,16 @@
     if (seen[item.id]) return;
     seen[item.id] = 1;
     var info = ctx.info, dir = info.dir;
-    if (info.kind === 'datapacks' && !ctx.dirMade) { await mkdir(ctx.id, dir); ctx.dirMade = 1; }
+    if (info.kind === 'datapacks' && !ctx.dirMade) { await mkdir(ctx.id, dir.split('/')[0]); await mkdir(ctx.id, dir); ctx.dirMade = 1; }
     var v = await latest(item, info);
     if (!v) throw new Error(item.name + ': no version for ' + info.label + (info.anyVersion ? '' : ' ' + info.mc));
     if (!v.url) {
       if (v.external) { window.open(v.external, '_blank'); throw new Error(item.name + ' is only available from an external site; its download page was opened.'); }
       throw new Error(item.name + ': no download found');
     }
-    var r = await fetch(v.url);
-    if (!r.ok) throw new Error(item.name + ': download failed (' + r.status + ')');
-    var blob = await r.blob();
+    var blob;
+    if (v.getBlob) blob = await v.getBlob();
+    else { var r = await fetch(v.url); if (!r.ok) throw new Error(item.name + ': download failed (' + r.status + ')'); blob = await r.blob(); }
     await mkdir(ctx.id, dir);
     var files = Object.keys(ctx.man.files);
     var old = files.filter(function (f) { return ctx.man.files[f].id === item.id; })[0];
@@ -1130,7 +1177,8 @@
     var parts = await Promise.all([
       want('modrinth') ? mrSearch(q, ctx.info, sort, off, cat, packs).catch(function (e) { msg(ctx, 'err', 'Modrinth: ' + e.message); return []; }) : [],
       want('hangar') ? hgSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Hangar: ' + e.message); return []; }) : [],
-      want('spigot') ? spSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : []
+      want('spigot') ? spSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'SpigotMC: ' + e.message); return []; }) : [],
+      want('vanillatweaks') ? vtSearch(q, ctx.info, sort, off, cat).catch(function (e) { msg(ctx, 'err', 'Vanilla Tweaks: ' + e.message); return []; }) : []
     ]);
     ctx.loadingMore = false;
     if (token !== ctx.searchToken) return;
@@ -1192,7 +1240,7 @@
       '<div class="gg-m-bar"><input type="search" placeholder="Search ' + word + '…">' +
       '<select class="gg-m-cat" title="Category"><option value="">All categories</option>' + CATEGORIES.map(function (c) { return '<option value="' + c + '">' + CAT_ICON[c] + ' ' + catLabel(c) + '</option>'; }).join('') + '</select>' +
       '<select class="gg-m-sort" title="Sort by"><option value="relevance">Relevance</option><option value="downloads">Downloads</option><option value="follows">Follows</option><option value="newest">Newest</option><option value="updated">Updated</option></select>' +
-      '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + '</select></div>' +
+      '<select class="gg-m-src" title="Source"><option value="all">All sources</option><option value="modrinth">Modrinth</option>' + (info.hangar ? '<option value="hangar">Hangar</option>' : '') + (info.spigot ? '<option value="spigot">SpigotMC</option>' : '') + (info.kind === 'datapacks' ? '<option value="vanillatweaks">Vanilla Tweaks</option>' : '') + '</select></div>' +
       '<div class="gg-m-list"></div><div class="gg-m-detail" style="display:none"></div></div>';
     var ctx = { id: id, info: info, el: panel, man: { files: {} }, files: [], updates: {}, view: 'browse', results: null, changed: false };
     panel.ggCtx = ctx;
