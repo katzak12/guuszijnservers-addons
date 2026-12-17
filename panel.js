@@ -10,6 +10,8 @@
     'main.main > .serverview{width:100%!important}',
     '.gg-meer-icon::before{content:"\\F01D8";font-family:"Material Design Icons"}',
     '.gg-addons-icon::before{content:"\\F0431";font-family:"Material Design Icons"}',
+    // PufferPanel puts the file menu at the click position AND margin-left:100%, which pushes it off screen
+    '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
