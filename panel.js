@@ -551,7 +551,7 @@
     var cur = jarInfo(ctx), root = (await listDir(ctx.id, '')) || [];
     var jf = root.filter(function (f) { return f.name === cur.jar; })[0];
     if (!jf) return null;
-    var c = ctx.man.jar;
+    var c = (ctx.info.kind === 'datapacks' ? await loadMan(ctx.id, 'plugins') : ctx.man).jar; // the cache lives with the plugins
     if (c && c.size === jf.size && c.mtime === jf.modifyTime) return c;
     var dirs = ((await listDir(ctx.id, 'versions')) || []).filter(function (f) { return !f.isFile && /^\d/.test(f.name); }).map(function (f) { return f.name; });
     if (ctx.info.mc && dirs.indexOf(ctx.info.mc) < 0) dirs.push(ctx.info.mc);
