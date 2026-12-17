@@ -601,7 +601,7 @@
     var cur = jarInfo(ctx), root = (await listDir(ctx.id, '')) || [];
     var jf = root.filter(function (f) { return f.name === cur.jar; })[0];
     if (!jf) return null;
-    var c = (ctx.info.kind === 'datapacks' ? await loadMan(ctx.id, 'plugins') : ctx.man).jar; // the cache lives with the plugins
+    var pm = ctx.info.dir === 'plugins' ? ctx.man : await loadMan(ctx.id, 'plugins'), c = pm.jar; // the cache lives in the plugins manifest
     if (c && c.size === jf.size && c.mtime === jf.modifyTime) return c;
     var dirs = ((await listDir(ctx.id, 'versions')) || []).filter(function (f) { return !f.isFile && /^\d/.test(f.name); }).map(function (f) { return f.name; });
     if (ctx.info.mc && dirs.indexOf(ctx.info.mc) < 0) dirs.push(ctx.info.mc);
@@ -615,8 +615,9 @@
         if (hit) { res.mc = dirs[i]; res.build = String(hit.id); }
       } catch (e) { }
     }
-    ctx.man.jar = res;
-    if (ctx.info.kind !== 'datapacks') saveMan(ctx).catch(function () { }); // the data pack manifest is not loaded yet here
+    pm.jar = res;
+    // a fresh server has no plugins folder yet; without it the cache cannot be saved and the 50 MB jar is hashed on every visit
+    mkdir(ctx.id, 'plugins').then(function () { return putFile(ctx.id, 'plugins/' + MAN, new Blob([JSON.stringify(pm, null, 1)], { type: 'application/json' })); }).catch(function () { });
     return res;
   }
   async function checkJar(ctx) {
