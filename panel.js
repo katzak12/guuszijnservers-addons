@@ -215,7 +215,7 @@
   var VT = '/gg/fetch/vt/', vtCache = {};
   var VT_FILE = /^(.+) v([\d.]+) \(MC [\d.]+\)\.zip(\.disabled)?$/i;
   function vtVer(mc) { return String(mc || '').split('.').slice(0, 2).join('.'); }
-  function vtIcon(ver, name) { return 'https://vanillatweaks.net/assets/resources/icons/datapacks/' + ver + '/' + encodeURIComponent(name) + '.png'; }
+  function vtIcon(ver, name) { return VT + 'assets/resources/icons/datapacks/' + ver + '/' + encodeURIComponent(name) + '.png'; }
   async function vtPacks(mc) {
     var ver = vtVer(mc);
     if (!vtCache[ver]) vtCache[ver] = getJson(VT + 'assets/resources/json/' + ver + '/dpcategories.json').then(function (j) {
@@ -431,6 +431,9 @@
   async function identify(ctx) {
     if (ctx.identifying) return 0;
     if (ctx.info.kind === 'datapacks') {
+      var vtFix = false;
+      Object.keys(ctx.man.files).forEach(function (f) { var m = ctx.man.files[f], ic = m.source === 'vanillatweaks' && vtIcon(vtVer(ctx.info.mc), m.slug); if (ic && m.icon !== ic) { m.icon = ic; vtFix = true; } });
+      if (vtFix) saveMan(ctx).catch(function () { });
       var vtNew = ctx.files.filter(function (f) { return !ctx.man.files[f.name] && VT_FILE.test(f.name); });
       if (vtNew.length) {
         var packs = await vtPacks(ctx.info.mc).catch(function () { return []; });
@@ -613,7 +616,7 @@
       } catch (e) { }
     }
     ctx.man.jar = res;
-    saveMan(ctx).catch(function () { });
+    if (ctx.info.kind !== 'datapacks') saveMan(ctx).catch(function () { }); // the data pack manifest is not loaded yet here
     return res;
   }
   async function checkJar(ctx) {
@@ -1267,7 +1270,8 @@
     });
     var rb = panel.querySelector('.gg-m-banner button');
     rb.onclick = function () { busy(ctx, rb, 'Restarting…', function () { return restart(ctx).then(function () { ctx.changed = false; msg(ctx, 'ok', 'Server restarted.'); }); }); };
-    await refresh(ctx);
+    var dp = info.kind === 'datapacks'; // data packs need the real version before they are recognised
+    if (!dp) await refresh(ctx);
     if (info.label === 'Paper') {
       var sub = panel.querySelector('.gg-m-sub');
       try {
@@ -1281,6 +1285,7 @@
         }
       } catch (e) { }
     }
+    if (dp) await refresh(ctx);
     search(ctx);
     if (info.kind === 'mods') showPack(ctx); else if (info.kind !== 'datapacks') checkJar(ctx);
   }
