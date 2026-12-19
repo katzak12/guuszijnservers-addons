@@ -544,8 +544,8 @@
     else { var r = await fetch(v.url); if (!r.ok) throw new Error(item.name + ': download failed (' + r.status + ')'); blob = await r.blob(); }
     await mkdir(ctx.id, dir);
     var files = Object.keys(ctx.man.files);
-    var old = files.filter(function (f) { return ctx.man.files[f].id === item.id; })[0];
     var existing = (ctx.files || []).map(function (f) { return f.name; });
+    var old = files.filter(function (f) { return ctx.man.files[f].id === item.id && existing.indexOf(f) >= 0; })[0];
     if (old) { await backup(ctx, old); if (old !== v.file) await delFile(ctx.id, dir + '/' + old); delete ctx.man.files[old]; }
     else if (existing.indexOf(v.file) >= 0) { await backup(ctx, v.file); }
     await putFile(ctx.id, dir + '/' + v.file, blob);
@@ -1096,8 +1096,11 @@
       (it.updated ? '<div class="gg-c-stat">⟳ ' + ago(it.updated) + '</div>' : '') + button + '</div></div>';
   }
   async function refresh(ctx) {
-    ctx.files = ((await listDir(ctx.id, ctx.info.dir)) || []).filter(function (f) { return f.isFile && (ctx.info.kind === 'datapacks' ? /\.zip(\.disabled)?$/i : /\.jar(\.disabled)?$/i).test(f.name); });
+    var listed = await listDir(ctx.id, ctx.info.dir);
+    ctx.files = (listed || []).filter(function (f) { return f.isFile && (ctx.info.kind === 'datapacks' ? /\.zip(\.disabled)?$/i : /\.jar(\.disabled)?$/i).test(f.name); });
     ctx.man = await loadMan(ctx.id, ctx.info.dir);
+    var gone = Object.keys(ctx.man.files).filter(function (f) { return !ctx.files.some(function (x) { return x.name === f; }); });
+    if (listed && gone.length) { gone.forEach(function (f) { delete ctx.man.files[f]; }); saveMan(ctx).catch(function () { }); } // renamed or removed outside this tab
     var st = await (await api('/servers/' + ctx.id + '/status')).json().catch(function () { return {}; });
     var banner = ctx.el.querySelector('.gg-m-banner');
     banner.style.display = ctx.changed && st.running ? 'flex' : 'none';
@@ -1156,7 +1159,7 @@
     list.querySelectorAll('button[data-a]').forEach(function (b) {
       var f = ctx.files[+b.dataset.i].name;
       b.onclick = function () {
-        if (b.dataset.a === 'upd') busy(ctx, b, 'Updating…', function () { var m = ctx.man.files[f]; return install(ctx, { source: m.source, id: m.id, slug: m.slug, name: m.name, icon: m.icon, url: m.url }).then(function () { delete ctx.updates[f]; }); });
+        if (b.dataset.a === 'upd') busy(ctx, b, 'Updating…', function () { var m = ctx.man.files[f]; return install(ctx, Object.assign({}, m)).then(function () { delete ctx.updates[f]; }); });
         if (b.dataset.a === 'tog') busy(ctx, b, '…', function () { return toggle(ctx, f); });
         if (b.dataset.a === 'rem') {
           if (b.dataset.sure) busy(ctx, b, 'Removing…', function () { return remove(ctx, f); });
