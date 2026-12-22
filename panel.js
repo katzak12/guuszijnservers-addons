@@ -12,6 +12,7 @@
     '.gg-addons-icon::before{content:"\\F0431";font-family:"Material Design Icons"}',
     // PufferPanel puts the file menu at the click position AND margin-left:100%, which pushes it off screen
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
+    '.gg-ip{font-size:.42em;font-weight:400;color:#9b958c;margin-left:.7em;cursor:pointer;font-family:ui-monospace,monospace;vertical-align:middle;white-space:nowrap}.gg-ip:hover{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1326,8 +1327,21 @@
   }
   function serverId() { var m = location.pathname.match(/^\/servers\/view\/([^\/]+)/); return m ? m[1] : null; }
 
+  // ip:port behind the server name; servers listen on 0.0.0.0, so show the public address players use
+  var PUBLIC_IP = '134.98.134.42', ADDR = {}; // shortcut: fixed address, change it here if the VM's public IP changes
+  function addAddress() {
+    var id = serverId(), h = document.querySelector('.server-header');
+    if (!id || !h || h.querySelector('.gg-ip')) return;
+    if (ADDR[id] === undefined) { ADDR[id] = null; api('/servers/' + id).then(function (r) { return r.json(); }).then(function (j) { j = j.server || j; ADDR[id] = j.port ? (j.ip && j.ip !== '0.0.0.0' ? j.ip : PUBLIC_IP) + ':' + j.port : ''; addAddress(); }).catch(function () { ADDR[id] = ''; }); return; }
+    if (!ADDR[id]) return;
+    var name = h.querySelector('.name'), el = document.createElement('span');
+    el.className = 'gg-ip'; el.textContent = ADDR[id]; el.title = 'Click to copy';
+    el.onclick = function () { navigator.clipboard.writeText(ADDR[id]).then(function () { el.textContent = 'Copied'; setTimeout(function () { el.textContent = ADDR[id]; }, 1200); }); };
+    (name || h).insertAdjacentElement(name ? 'afterend' : 'beforeend', el);
+  }
   function bouw() {
     addPackButton();
+    addAddress();
     var tabs = document.querySelector('.tabs');
     var tb = tabs && tabs.querySelector(':scope > .tab-buttons');
     if (!tb) { sluit(); return; }
