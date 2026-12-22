@@ -1364,7 +1364,7 @@
       return;
     }
     if (!STATS) return;
-    var head = [].filter.call(document.querySelectorAll('main h1, main h2, main h3'), function (h) { return /game ?servers/i.test(h.textContent); })[0];
+    var head = document.querySelector('main h1'); // the theme writes "Gameservers" into this h1 with ::before
     if (head && STATS.disk && !head.querySelector('.gg-free')) head.insertAdjacentHTML('beforeend', '<span class="gg-free">' + gb(STATS.disk.free) + ' free of ' + gb(STATS.disk.total) + '</span>');
     document.querySelectorAll('a[href^="/servers/view/"] .server').forEach(function (t) {
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
