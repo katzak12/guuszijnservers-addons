@@ -14,7 +14,7 @@
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.server-header .gg-ip{font-size:.55em;font-weight:400;color:#a39d93;margin:0 12px 0 6px;position:relative;top:.26em;cursor:pointer;align-self:center;line-height:1;letter-spacing:.02em;white-space:nowrap}.server-header .gg-ip:hover{color:#c9a46a}' +
     '.gg-hide{display:none!important}' +
-    '.server{position:relative}.gg-stat{display:block;font-size:.72rem;color:#8a857d;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free{font-size:.5em;font-weight:400;color:#8a857d;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
+    '.server{position:relative}.gg-stat{display:block;font-size:.72rem;color:#8a857d;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free{font-size:.95rem;font-weight:400;color:#8a857d;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1350,7 +1350,7 @@
   }
   // live stats on the server tiles; gg-stats.py on the server writes /gg/stats/stats.json every minute (behind the panel login)
   var STATS = null, statsAt = 0;
-  function gb(b) { return (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB'; }
+  function gb(b) { return b < 1073741824 ? Math.round(b / 1048576) + ' MB' : (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB'; }
   function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; }
   function addStats() {
     if (location.pathname !== '/servers') return;
