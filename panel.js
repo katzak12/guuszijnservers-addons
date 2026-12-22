@@ -14,7 +14,7 @@
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.server-header .gg-ip{font-size:.55em;font-weight:400;color:#a39d93;margin:0 12px 0 6px;position:relative;top:.26em;cursor:pointer;align-self:center;line-height:1;letter-spacing:.02em;white-space:nowrap}.server-header .gg-ip:hover{color:#c9a46a}' +
     '.gg-hide{display:none!important}' +
-    '.server{position:relative}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
+    '.server{position:relative}.gg-stat{display:block;font-size:.72rem;color:#8a857d;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free{font-size:.5em;font-weight:400;color:#8a857d;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1348,33 +1348,53 @@
       if (/^(users|gebruikers|node|environment|omgeving)$/i.test(l.textContent.trim()) && !l.closest('.gg-modal')) l.closest('.dropdown-wrapper').classList.add('gg-hide');
     });
   }
-  // player counts on the server tiles; gg-players.py on the server writes /gg/players.json every minute
-  var PLAYERS = null, playersAt = 0;
-  function addPlayers() {
+  // live stats on the server tiles; gg-stats.py on the server writes /gg/stats/stats.json every minute (behind the panel login)
+  var STATS = null, statsAt = 0;
+  function gb(b) { return (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB'; }
+  function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; }
+  function addStats() {
     if (location.pathname !== '/servers') return;
-    if (Date.now() - playersAt > 60000) {
-      playersAt = Date.now();
-      fetch('/gg/players.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        PLAYERS = j && Date.now() / 1000 - j.t < 180 ? j.servers : {}; // older than 3 minutes: the cron job is not running, show nothing
-        document.querySelectorAll('.gg-players').forEach(function (e) { e.remove(); });
-        addPlayers();
+    if (Date.now() - statsAt > 60000) {
+      statsAt = Date.now();
+      fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; // older than 3 minutes: the cron job is not running, show nothing
+        document.querySelectorAll('.gg-players,.gg-stat,.gg-free').forEach(function (e) { e.remove(); });
+        addStats();
       }).catch(function () { });
       return;
     }
-    if (!PLAYERS) return;
+    if (!STATS) return;
+    var head = [].filter.call(document.querySelectorAll('main h1, main h2, main h3'), function (h) { return /game ?servers/i.test(h.textContent); })[0];
+    if (head && STATS.disk && !head.querySelector('.gg-free')) head.insertAdjacentHTML('beforeend', '<span class="gg-free">' + gb(STATS.disk.free) + ' free of ' + gb(STATS.disk.total) + '</span>');
     document.querySelectorAll('a[href^="/servers/view/"] .server').forEach(function (t) {
-      var p = PLAYERS[t.parentNode.getAttribute('href').split('/').pop()];
-      if (!p || t.querySelector('.gg-players')) return;
-      var b = document.createElement('span');
-      b.className = 'gg-players' + (p.online ? ' on' : '');
-      b.textContent = p.online + '/' + p.max;
-      b.title = p.online === 1 ? '1 player online' : p.online + ' players online';
-      t.appendChild(b);
+      var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
+      if (!x || t.querySelector('.gg-stat')) return;
+      var parts = [];
+      if (x.up !== undefined) {
+        parts.push('RAM ' + gb(x.ram) + (x.memMax ? ' / ' + gb(x.memMax) : ''));
+        if (x.cpu !== undefined) parts.push('CPU ' + x.cpu + '%');
+        parts.push('up ' + dur(x.up));
+      } else {
+        var last = x.lastPlayed || x.lastRun;
+        if (last) parts.push((x.lastPlayed ? 'played ' : 'ran ') + dur(Date.now() / 1000 - last) + ' ago');
+      }
+      if (x.disk) parts.push(gb(x.disk));
+      var line = document.createElement('span');
+      line.className = 'gg-stat'; line.textContent = parts.join(' · ');
+      t.appendChild(line);
+      var p = x.players;
+      if (p) {
+        var b = document.createElement('span');
+        b.className = 'gg-players' + (p.online ? ' on' : '');
+        b.textContent = p.online + '/' + p.max;
+        b.title = p.names && p.names.length ? p.names.join(', ') + (p.online > p.names.length ? ' +' + (p.online - p.names.length) : '') : (p.online === 1 ? '1 player online' : p.online + ' players online');
+        t.appendChild(b);
+      }
     });
   }
   function bouw() {
     addPackButton();
-    addPlayers();
+    addStats();
     hideCreateDefaults();
     addAddress();
     var tabs = document.querySelector('.tabs');
