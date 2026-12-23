@@ -14,7 +14,7 @@
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.server-header .gg-ip{font-size:.55em;font-weight:400;color:#b8b2a8;margin:0 12px 0 6px;position:relative;top:.26em;cursor:pointer;align-self:center;line-height:1;letter-spacing:.02em;white-space:nowrap}.server-header .gg-ip:hover{color:#c9a46a}' +
     '.gg-hide{display:none!important}' +
-    '.server .subline::after{color:rgba(236,231,222,.66)!important;font-size:12px!important}.server{position:relative}.gg-stat{display:block;font-size:.78rem;color:#aaa49b;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free.warn{color:#d9a440}.gg-free.bad{color:#e0604f}.gg-pwr{position:absolute;top:.3rem;right:2rem;opacity:0;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#ece7de;font-size:18px;line-height:1;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s,color .15s}.gg-pwr:hover{color:#c9a46a}.gg-pwr:disabled{opacity:.5!important;cursor:wait}.server.gg-starting::before,.server-header .status.gg-starting::before{background-color:#e0b84a!important;border-color:#e0b84a!important;box-shadow:0 0 6px rgba(224,184,74,.6)!important}.server.gg-s-on::before{background-color:#3fb950!important;border-color:#3fb950!important;box-shadow:0 0 6px rgba(63,185,80,.6)!important}.server.gg-s-off::before{background-color:transparent!important;border-color:#6b6862!important;box-shadow:none!important}.server:hover .gg-pwr,.gg-pwr:focus-visible,.gg-pwr.sure,.gg-pwr:disabled{opacity:1}.gg-pwr.sure{color:#e0604f}.gg-online{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;margin:.1rem 0 .6rem;font-size:.9rem;color:#c2bcb2}.gg-online-n{font-weight:600}.gg-online-b{color:#aaa49b}.gg-online-b.warn{color:#d9a440}.gg-online-n{color:#c9a46a}.gg-online-p{display:inline-flex;align-items:center;gap:.35rem}.gg-online-p img{width:20px;height:20px;border-radius:4px;image-rendering:pixelated}.gg-free{font-size:.95rem;font-weight:500;color:#aaa49b;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.8rem;font-weight:500;color:#aaa49b;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
+    '.server .subline::after{color:rgba(236,231,222,.66)!important;font-size:12px!important}.server{position:relative}.gg-stat{display:flex;flex-wrap:wrap;gap:.3rem .85rem;margin-top:.4rem;padding-right:3.6rem;font-size:.8rem;color:#d6d0c6;line-height:1.3}.gg-chip{display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap}.gg-chip::before{content:attr(data-i);font:16px/1 "Material Design Icons";color:#c9a46a}.gg-chip.c-muted{color:#aaa49b}.gg-chip.c-muted::before{color:#8f897f}.gg-chip.c-warn,.gg-chip.c-warn::before{color:#e0b84a}.gg-chip.c-bad,.gg-chip.c-bad::before{color:#e0604f}.gg-chip.c-start,.gg-chip.c-start::before{color:#e0b84a}.gg-of{color:#8f897f}.gg-bar{display:inline-block;width:38px;height:4px;border-radius:2px;background:rgba(236,231,222,.12);margin-left:.35rem;overflow:hidden}.gg-bar b{display:block;height:100%;border-radius:2px;background:#3fb950}.gg-bar.warn b{background:#e0b84a}.gg-bar.bad b{background:#e0604f}.gg-free.warn{color:#d9a440}.gg-free.bad{color:#e0604f}.gg-pwr{position:absolute;top:.3rem;right:2rem;opacity:0;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#ece7de;font-size:18px;line-height:1;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s,color .15s}.gg-pwr:hover{color:#c9a46a}.gg-pwr:disabled{opacity:.5!important;cursor:wait}.server.gg-starting::before,.server-header .status.gg-starting::before{background-color:#e0b84a!important;border-color:#e0b84a!important;box-shadow:0 0 6px rgba(224,184,74,.6)!important}.server.gg-s-on::before{background-color:#3fb950!important;border-color:#3fb950!important;box-shadow:0 0 6px rgba(63,185,80,.6)!important}.server.gg-s-off::before{background-color:transparent!important;border-color:#6b6862!important;box-shadow:none!important}.server:hover .gg-pwr,.gg-pwr:focus-visible,.gg-pwr.sure,.gg-pwr:disabled{opacity:1}.gg-pwr.sure{color:#e0604f}.gg-online{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;margin:.1rem 0 .6rem;font-size:.9rem;color:#c2bcb2}.gg-online-n{font-weight:600}.gg-online-b{color:#aaa49b}.gg-online-b.warn{color:#d9a440}.gg-online-n{color:#c9a46a}.gg-online-p{display:inline-flex;align-items:center;gap:.35rem}.gg-online-p img{width:20px;height:20px;border-radius:4px;image-rendering:pixelated}.gg-free{font-size:.95rem;font-weight:500;color:#aaa49b;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.8rem;font-weight:500;color:#aaa49b;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1391,17 +1391,19 @@
       t.classList.toggle('gg-s-off', state === 'off');
       if (state === 'starting') anyStarting = true;
       if (!x || t.querySelector('.gg-stat')) return;
-      var parts = [];
-      if (x.starting) parts.push('starting…');
+      // chips with a Material Design icon each (the panel already loads that font)
+      var chips = [], chip = function (icon, text, cls, title) { chips.push('<span class="gg-chip ' + (cls || '') + '" data-i="' + icon + '" title="' + esc(title || '') + '">' + text + '</span>'); };
+      if (x.starting) chip('\u{F0450}', 'starting', 'c-start', 'The server is still loading');
       if (x.up !== undefined) {
-        parts.push('RAM ' + gb(x.ram) + (x.memMax ? ' / ' + gb(x.memMax) : ''));
-        if (x.cpu !== undefined) parts.push('CPU ' + x.cpu + '%');
-        parts.push('up ' + dur(x.up));
+        var pct = x.memMax ? Math.min(100, Math.round(x.ram / x.memMax * 100)) : 0, lvl = pct > 90 ? 'bad' : pct > 75 ? 'warn' : 'ok';
+        chip('\u{F035B}', gb(x.ram) + (x.memMax ? '<span class="gg-of"> / ' + gb(x.memMax) + '</span><i class="gg-bar ' + lvl + '"><b style="width:' + pct + '%"></b></i>' : ''), 'c-ram', 'Memory in use');
+        if (x.cpu !== undefined) chip('\u{F061A}', x.cpu + '%', x.cpu > 150 ? 'c-bad' : x.cpu > 80 ? 'c-warn' : '', 'CPU (100% = one core)');
+        chip('\u{F0150}', dur(x.up), '', 'Running for');
       } else {
         var last = x.lastPlayed || x.lastRun;
-        if (last) parts.push((x.lastPlayed ? 'played ' : 'ran ') + dur(Date.now() / 1000 - last) + ' ago');
+        if (last) chip('\u{F02DA}', dur(Date.now() / 1000 - last) + ' ago', 'c-muted', x.lastPlayed ? 'Last time players were online' : 'Last time it ran');
       }
-      if (x.disk) parts.push('disk ' + gb(x.disk));
+      if (x.disk) chip('\u{F02CA}', gb(x.disk), 'c-muted', 'Disk space used');
       if (!t.querySelector('.gg-pwr')) {
         var id = t.parentNode.getAttribute('href').split('/').pop(), on = x.up !== undefined, btn = document.createElement('button');
         btn.className = 'gg-pwr'; btn.type = 'button'; btn.title = on ? 'Stop' : 'Start';
@@ -1417,7 +1419,7 @@
         t.appendChild(btn);
       }
       var line = document.createElement('span');
-      line.className = 'gg-stat'; line.textContent = parts.join(' · ');
+      line.className = 'gg-stat'; line.innerHTML = chips.join('');
       t.appendChild(line);
       var p = x.players;
       if (p) {
