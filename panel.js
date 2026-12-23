@@ -1360,7 +1360,7 @@
     return !!x.starting || (domOnline && x.up === undefined && /minecraft/.test(x.type || ''));
   }
   function statsTtl() { return anyStarting ? 5000 : 60000; }
-  setInterval(function () { if (anyStarting) { addStats(); addOnline(); } }, 5000);
+  setInterval(function () { addStats(); addOnline(); }, 5000); // the panel changes the online state as an attribute, which does not trigger bouw()
   function addStats() {
     if (location.pathname !== '/servers') return;
     if (Date.now() - statsAt > statsTtl()) {
