@@ -140,8 +140,9 @@ if du_due:
     state['du_at'] = now
 state['cpu'] = cpu
 du = shutil.disk_usage('/')
+mi = dict((l.split(':')[0], int(l.split()[1]) * 1024) for l in open('/proc/meminfo'))
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-for path, obj in ((OUT, {'t': int(now), 'disk': {'free': du.free, 'total': du.total}, 'servers': servers}), (STATE, state)):
+for path, obj in ((OUT, {'t': int(now), 'disk': {'free': du.free, 'total': du.total}, 'mem': {'used': mi['MemTotal'] - mi['MemAvailable'], 'total': mi['MemTotal']}, 'servers': servers}), (STATE, state)):
     tmp = path + '.tmp'
     with open(tmp, 'w') as fh:
         json.dump(obj, fh)

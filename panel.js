@@ -14,7 +14,7 @@
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.server-header .gg-ip{font-size:.55em;font-weight:400;color:#a39d93;margin:0 12px 0 6px;position:relative;top:.26em;cursor:pointer;align-self:center;line-height:1;letter-spacing:.02em;white-space:nowrap}.server-header .gg-ip:hover{color:#c9a46a}' +
     '.gg-hide{display:none!important}' +
-    '.server{position:relative}.gg-stat{display:block;font-size:.72rem;color:#8a857d;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free{font-size:.95rem;font-weight:400;color:#8a857d;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
+    '.server{position:relative}.gg-stat{display:block;font-size:.72rem;color:#8a857d;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free.warn{color:#d9a440}.gg-free.bad{color:#e0604f}.gg-pwr{position:absolute;top:.45rem;right:2rem;opacity:0;border:1px solid rgba(184,147,90,.4);background:#1d1d21;color:#c9a46a;border-radius:6px;font-size:.7rem;line-height:1;padding:.3rem .45rem;cursor:pointer;transition:opacity .15s}.server:hover .gg-pwr,.gg-pwr:focus-visible,.gg-pwr.sure,.gg-pwr:disabled{opacity:1}.gg-pwr.sure{border-color:#e0604f;color:#e0604f}.gg-online{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;margin:.1rem 0 .6rem;font-size:.85rem;color:#a39d93}.gg-online-n{color:#c9a46a}.gg-online-p{display:inline-flex;align-items:center;gap:.35rem}.gg-online-p img{width:20px;height:20px;border-radius:4px;image-rendering:pixelated}.gg-free{font-size:.95rem;font-weight:400;color:#8a857d;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.75rem;color:#8a857d;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1358,14 +1358,18 @@
       statsAt = Date.now();
       fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; // older than 3 minutes: the cron job is not running, show nothing
-        document.querySelectorAll('.gg-players,.gg-stat,.gg-free').forEach(function (e) { e.remove(); });
+        document.querySelectorAll('.gg-players,.gg-stat,.gg-free,.gg-pwr,.gg-online').forEach(function (e) { e.remove(); });
         addStats();
       }).catch(function () { });
       return;
     }
     if (!STATS) return;
     var head = document.querySelector('main h1'); // the theme writes "Gameservers" into this h1 with ::before
-    if (head && STATS.disk && !head.querySelector('.gg-free')) head.insertAdjacentHTML('beforeend', '<span class="gg-free">' + gb(STATS.disk.free) + ' free of ' + gb(STATS.disk.total) + '</span>');
+    if (head && STATS.disk && !head.querySelector('.gg-free')) {
+      var f = STATS.disk.free, warn = f < 5368709120 ? ' bad' : f < 10737418240 ? ' warn' : '';
+      head.insertAdjacentHTML('beforeend', '<span class="gg-free' + warn + '">disk ' + gb(f) + ' free of ' + gb(STATS.disk.total) +
+        (STATS.mem ? ' · RAM ' + gb(STATS.mem.used) + ' / ' + gb(STATS.mem.total) + ' in use' : '') + '</span>');
+    }
     document.querySelectorAll('a[href^="/servers/view/"] .server').forEach(function (t) {
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
       if (!x || t.querySelector('.gg-stat')) return;
@@ -1378,7 +1382,19 @@
         var last = x.lastPlayed || x.lastRun;
         if (last) parts.push((x.lastPlayed ? 'played ' : 'ran ') + dur(Date.now() / 1000 - last) + ' ago');
       }
-      if (x.disk) parts.push(gb(x.disk));
+      if (x.disk) parts.push('disk ' + gb(x.disk));
+      if (!t.querySelector('.gg-pwr')) {
+        var id = t.parentNode.getAttribute('href').split('/').pop(), on = t.dataset.online === 'online', btn = document.createElement('button');
+        btn.className = 'gg-pwr'; btn.type = 'button'; btn.textContent = on ? '■' : '▶'; btn.title = on ? 'Stop' : 'Start';
+        btn.onclick = function (e) {
+          e.preventDefault(); e.stopPropagation();
+          if (btn.disabled) return;
+          if (on && !btn.classList.contains('sure')) { btn.classList.add('sure'); btn.textContent = 'Stop?'; setTimeout(function () { btn.classList.remove('sure'); btn.textContent = '■'; }, 3000); return; }
+          btn.disabled = true; btn.textContent = '…';
+          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { btn.textContent = r.ok ? (on ? 'stopping' : 'starting') : 'failed'; setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
+        };
+        t.appendChild(btn);
+      }
       var line = document.createElement('span');
       line.className = 'gg-stat'; line.textContent = parts.join(' · ');
       t.appendChild(line);
@@ -1392,8 +1408,22 @@
       }
     });
   }
+  function addOnline() {
+    var id = serverId(), h = document.querySelector('.server-header');
+    if (!id || !h) return;
+    if (!STATS || Date.now() - statsAt > 60000) { if (location.pathname !== '/servers') { statsAt = Date.now(); fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; document.querySelectorAll('.gg-online').forEach(function (e) { e.remove(); }); addOnline(); }).catch(function () { }); } return; }
+    var p = (STATS.servers[id] || {}).players;
+    if (!p || !p.online || document.querySelector('.gg-online')) return;
+    var row = document.createElement('div');
+    row.className = 'gg-online';
+    row.innerHTML = '<span class="gg-online-n">' + p.online + '/' + p.max + ' online</span>' + (p.names || []).map(function (n) {
+      return '<span class="gg-online-p"><img src="https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/20" alt="" loading="lazy">' + esc(n) + '</span>';
+    }).join('');
+    h.insertAdjacentElement('afterend', row);
+  }
   function bouw() {
     addPackButton();
+    addOnline();
     addStats();
     hideCreateDefaults();
     addAddress();
