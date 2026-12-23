@@ -1392,6 +1392,7 @@
       if (state === 'starting') anyStarting = true;
       if (!x || t.querySelector('.gg-stat')) return;
       // chips with a Material Design icon each (the panel already loads that font)
+      if (x.type === 'website') return; // the stats only see the small status checker, not the website itself
       var chips = [], chip = function (icon, text, cls, title) { chips.push('<span class="gg-chip ' + (cls || '') + '" data-i="' + icon + '" title="' + esc(title || '') + '">' + text + '</span>'); };
       if (x.starting) chip('\u{F0450}', 'starting', 'c-start', 'The server is still loading');
       if (x.up !== undefined) {
