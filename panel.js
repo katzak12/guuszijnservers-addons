@@ -691,6 +691,71 @@
   }
   // Installs (or updates) a modpack into this server: mods from the index, then overrides/ and server-overrides/.
   // Files from the previous version of the same pack that are no longer in it are backed up and removed (mods/ only).
+  // Ids a Fabric/Quilt jar provides (incl. one level of bundled jars), what it hard-depends on, and whether it is client-only.
+  async function modMeta(blob) {
+    var out = { ids: [], deps: [], client: false };
+    async function read(buf, top) {
+      var es = zipEntries(buf) || [], j = es.filter(function (e) { return e.name === 'fabric.mod.json' || e.name === 'quilt.mod.json'; })[0];
+      if (j) {
+        try {
+          var m = JSON.parse(new TextDecoder().decode(await zipRead(buf, j)).replace(/[\r\n\t]+/g, ' '));
+          var q = m.quilt_loader || {}, id = m.id || q.id;
+          if (id) out.ids.push(id);
+          (m.provides || q.provides || []).forEach(function (p) { out.ids.push(typeof p === 'string' ? p : p.id); });
+          if (top) {
+            out.client = m.environment === 'client' || (m.minecraft && m.minecraft.environment === 'client');
+            out.deps = Object.keys(m.depends || {}).concat((q.depends || []).map(function (d) { return typeof d === 'string' ? d : d.id; }).filter(function (d) { return d && !/^(quilt_loader|quilt_base)$/.test(d); }));
+          }
+        } catch (e) { }
+      }
+      if (top) for (var i = 0; i < es.length; i++) if (/^META-INF\/jars\/.+\.jar$/i.test(es[i].name)) { try { await read((await zipRead(buf, es[i])).buffer, false); } catch (e) { } }
+    }
+    try { await read(await blob.arrayBuffer(), true); } catch (e) { }
+    return out;
+  }
+  // Packs often leave out libraries (and hide that with fabric_loader_dependencies.json) or keep mods that need client-only mods.
+  // Fetch missing libraries from Modrinth; rename mods that still cannot load to .disabled. Never deletes anything.
+  var CLIENT_CHECKERS = ['missingmodschecker']; // opens a window at startup, crashes a headless server
+  async function fixPackDeps(ctx, metas, paths, needs) {
+    var res = { added: [], off: [] }, loader = needs['quilt-loader'] ? 'quilt' : 'fabric', base = ['minecraft', 'java', 'fabricloader', 'fabric-loader'], tried = {};
+    for (var round = 0; round < 4; round++) {
+      var have = base.slice(), files = Object.keys(metas);
+      files.forEach(function (f) { if (!metas[f].client) have = have.concat(metas[f].ids); });
+      var bad = {};
+      files.forEach(function (f) {
+        var m = metas[f];
+        if (m.ids.some(function (i) { return CLIENT_CHECKERS.indexOf(i) >= 0; })) { bad[f] = null; return; }
+        if (!m.client) m.deps.forEach(function (d) { if (have.indexOf(d) < 0) (bad[f] = bad[f] || []).push(d); });
+      });
+      var miss = [];
+      Object.keys(bad).forEach(function (f) { (bad[f] || []).forEach(function (d) { if (miss.indexOf(d) < 0 && !tried[d]) miss.push(d); }); });
+      for (var i = 0; i < miss.length; i++) {
+        var d = miss[i]; tried[d] = 1;
+        try {
+          var pr = null, slugs = [d, d.replace(/[-_](fabric|quilt)$/i, ''), d.replace(/_/g, '-')]; // mod id often differs from the Modrinth slug (balm-fabric -> balm)
+          for (var s = 0; s < slugs.length && !pr; s++) { try { pr = await getJson('https://api.modrinth.com/v2/project/' + encodeURIComponent(slugs[s])); } catch (e) { } }
+          if (!pr || pr.server_side === 'unsupported') continue;
+          var vs = await getJson('https://api.modrinth.com/v2/project/' + pr.id + '/version?loaders=' + encodeURIComponent(JSON.stringify([loader])) + '&game_versions=' + encodeURIComponent(JSON.stringify([needs.minecraft])));
+          var v = vs.filter(function (x) { return x.version_type === 'release'; })[0] || vs[0], fl = v && (v.files.filter(function (x) { return x.primary; })[0] || v.files[0]);
+          if (!fl) continue;
+          var b = await fetchAny([fl.url]), meta = await modMeta(b), p = 'mods/' + fl.filename;
+          if (meta.ids.indexOf(d) < 0) continue; // slug matched a different mod
+          await putFile(ctx.id, p, b); metas[p] = meta; paths.push(p); res.added.push(pr.title);
+        } catch (e) { }
+      }
+      if (miss.length) continue; // re-check with the new libraries first
+      var offs = Object.keys(bad);
+      if (!offs.length) break;
+      for (var k = 0; k < offs.length; k++) {
+        var f = offs[k];
+        await putFile(ctx.id, f + '.disabled', await getBlob(ctx.id, f));
+        await delFile(ctx.id, f); // the copy above is the same file under the .disabled name
+        delete metas[f]; paths[paths.indexOf(f)] = f + '.disabled';
+        res.off.push(f.slice(5) + (bad[f] ? ' (needs ' + bad[f].join(', ') + ')' : ''));
+      }
+    }
+    return res;
+  }
   async function installPack(ctx, it) {
     var v = await packVersion(it, ctx.info);
     var f = v.files.filter(function (x) { return x.primary; })[0] || v.files[0];
@@ -716,11 +781,11 @@
         });
       }
     } catch (e) { }
-    var made = {}, done = 0, failed = [], queue = files.slice();
+    var made = {}, done = 0, failed = [], queue = files.slice(), metas = {};
     async function worker() {
       while (queue.length) {
         var x = queue.shift();
-        try { await putDeep(ctx.id, x.path, await fetchAny(x.downloads), made); } catch (e) { failed.push(x.path.split('/').pop()); }
+        try { var blob = await fetchAny(x.downloads); if (/^mods\/[^\/]+\.jar$/i.test(x.path)) metas[x.path] = await modMeta(blob); await putDeep(ctx.id, x.path, blob, made); } catch (e) { failed.push(x.path.split('/').pop()); }
         done++; packStatus(ctx, 'Installing ' + it.name + ' ' + v.version_number + ': ' + done + ' / ' + files.length + ' files');
       }
     }
@@ -732,8 +797,15 @@
       var p = over[i].name.replace(/^(server-)?overrides\//, '');
       if (!safePath(p)) continue;
       packStatus(ctx, 'Copying pack settings: ' + (i + 1) + ' / ' + over.length);
-      await putDeep(ctx.id, p, new Blob([await zipRead(buf, over[i])]), made);
+      var ob = new Blob([await zipRead(buf, over[i])]);
+      if (/^mods\/[^\/]+\.jar$/i.test(p)) metas[p] = await modMeta(ob);
+      await putDeep(ctx.id, p, ob, made);
       if (paths.indexOf(p) < 0) paths.push(p);
+    }
+    var fix = { added: [], off: [] };
+    if (index.dependencies && (index.dependencies['fabric-loader'] || index.dependencies['quilt-loader'])) {
+      packStatus(ctx, 'Checking mod dependencies…');
+      try { fix = await fixPackDeps(ctx, metas, paths, index.dependencies); } catch (e) { }
     }
     var old = (ctx.man.pack && ctx.man.pack.id === it.id && ctx.man.pack.files) || [];
     var gone = old.filter(function (p) { return paths.indexOf(p) < 0 && /^mods\/[^\/]+\.jar$/i.test(p); });
@@ -746,6 +818,8 @@
     ctx.changed = true;
     msg(ctx, 'ok', 'Installed modpack ' + it.name + ' ' + v.version_number + ' (' + (files.length - failed.length) + ' files' + (gone.length ? ', ' + gone.length + ' old mods moved to mods/.gg-backup' : '') + ').');
     if (skipped.length) msg(ctx, 'ok', 'Skipped client-only mods (they do not run on a server): ' + skipped.join(', '));
+    if (fix.added.length) msg(ctx, 'ok', 'Added libraries the pack needs but does not include: ' + fix.added.join(', '));
+    if (fix.off.length) msg(ctx, 'ok', 'Disabled mods that cannot run on a server (renamed to .disabled): ' + fix.off.join(', '));
     if (failed.length) msg(ctx, 'err', 'Could not download: ' + failed.slice(0, 8).join(', ') + (failed.length > 8 ? ' and ' + (failed.length - 8) + ' more' : ''));
     var loader = needs['fabric-loader'] || needs['quilt-loader'] || needs.forge || needs.neoforge;
     if (loader) msg(ctx, 'ok', 'This pack was made for ' + ctx.info.label + ' loader ' + loader + '.');
