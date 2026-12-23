@@ -1385,7 +1385,7 @@
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
       var tid = t.parentNode.getAttribute('href').split('/').pop();
       if (x && x.up !== undefined) delete pendingStart[tid];
-      var state = !x ? '' : x.starting || pendingStart[tid] ? 'starting' : x.up !== undefined ? 'on' : 'off'; // the overview never refreshes its own online state
+      var state = !x ? '' : x.starting || Date.now() - (pendingStart[tid] || 0) < 60000 ? 'starting' : x.up !== undefined ? 'on' : 'off'; // the overview never refreshes its own online state
       t.classList.toggle('gg-starting', state === 'starting');
       t.classList.toggle('gg-s-on', state === 'on');
       t.classList.toggle('gg-s-off', state === 'off');
@@ -1412,7 +1412,7 @@
           if (btn.disabled) return;
           if (on && !btn.classList.contains('sure')) { btn.classList.add('sure'); btn.title = 'Click again to stop'; setTimeout(function () { btn.classList.remove('sure'); btn.title = 'Stop'; }, 3000); return; }
           btn.disabled = true;
-          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { if (!r.ok) { btn.disabled = false; btn.title = 'Failed'; return; } if (!on) { pendingStart[id] = 1; t.classList.add('gg-starting'); t.classList.remove('gg-s-off'); } setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
+          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { if (!r.ok) { btn.disabled = false; btn.title = 'Failed'; return; } if (!on) { pendingStart[id] = Date.now(); t.classList.add('gg-starting'); t.classList.remove('gg-s-off'); } setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
         };
         t.appendChild(btn);
       }
