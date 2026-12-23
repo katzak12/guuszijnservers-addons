@@ -14,7 +14,7 @@
     '@media (min-width:768px){.file-manager .file-list .file .context-menu.source-activator{left:auto!important;right:.5rem;top:calc(100% - .25rem)!important;margin:0!important}}' +
     '.server-header .gg-ip{font-size:.55em;font-weight:400;color:#b8b2a8;margin:0 12px 0 6px;position:relative;top:.26em;cursor:pointer;align-self:center;line-height:1;letter-spacing:.02em;white-space:nowrap}.server-header .gg-ip:hover{color:#c9a46a}' +
     '.gg-hide{display:none!important}' +
-    '.server .subline::after{color:rgba(236,231,222,.66)!important;font-size:12px!important}.server{position:relative}.gg-stat{display:block;font-size:.78rem;color:#aaa49b;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free.warn{color:#d9a440}.gg-free.bad{color:#e0604f}.gg-pwr{position:absolute;top:.45rem;right:2rem;opacity:0;border:1px solid rgba(184,147,90,.4);background:#1d1d21;color:#c9a46a;border-radius:6px;font-size:.7rem;line-height:1;padding:.3rem .45rem;cursor:pointer;transition:opacity .15s}.server:hover .gg-pwr,.gg-pwr:focus-visible,.gg-pwr.sure,.gg-pwr:disabled{opacity:1}.gg-pwr.sure{border-color:#e0604f;color:#e0604f}.gg-online{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;margin:.1rem 0 .6rem;font-size:.9rem;color:#c2bcb2}.gg-online-n{font-weight:600}.gg-online-b{color:#aaa49b}.gg-online-b.warn{color:#d9a440}.gg-online-n{color:#c9a46a}.gg-online-p{display:inline-flex;align-items:center;gap:.35rem}.gg-online-p img{width:20px;height:20px;border-radius:4px;image-rendering:pixelated}.gg-free{font-size:.95rem;font-weight:500;color:#aaa49b;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.8rem;font-weight:500;color:#aaa49b;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
+    '.server .subline::after{color:rgba(236,231,222,.66)!important;font-size:12px!important}.server{position:relative}.gg-stat{display:block;font-size:.78rem;color:#aaa49b;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:3.5rem}.gg-free.warn{color:#d9a440}.gg-free.bad{color:#e0604f}.gg-pwr{position:absolute;top:.3rem;right:2rem;opacity:0;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#ece7de;font-size:18px;line-height:1;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .15s,color .15s}.gg-pwr:hover{color:#c9a46a}.gg-pwr:disabled{opacity:.5!important;cursor:wait}.server.gg-starting::before,.server-header .status.gg-starting,.server-header .status.gg-starting::before{color:#e0b84a!important}.server:hover .gg-pwr,.gg-pwr:focus-visible,.gg-pwr.sure,.gg-pwr:disabled{opacity:1}.gg-pwr.sure{color:#e0604f}.gg-online{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;margin:.1rem 0 .6rem;font-size:.9rem;color:#c2bcb2}.gg-online-n{font-weight:600}.gg-online-b{color:#aaa49b}.gg-online-b.warn{color:#d9a440}.gg-online-n{color:#c9a46a}.gg-online-p{display:inline-flex;align-items:center;gap:.35rem}.gg-online-p img{width:20px;height:20px;border-radius:4px;image-rendering:pixelated}.gg-free{font-size:.95rem;font-weight:500;color:#aaa49b;margin-left:.8em}.gg-players{position:absolute;right:.8rem;bottom:.6rem;font-size:.8rem;font-weight:500;color:#aaa49b;font-variant-numeric:tabular-nums}.gg-players::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:currentColor;margin-right:.35em;vertical-align:.05em}.gg-players.on{color:#c9a46a}' +
     '.gg-meer-menu{position:fixed;z-index:60;min-width:210px;padding:6px;background:#161618;border:1px solid rgba(184,147,90,.35);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5)}',
     '.gg-meer-item{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;border-radius:8px;cursor:pointer;color:#ece7de;font-size:.95rem}',
     '.gg-meer-item:hover{background:rgba(184,147,90,.12)}',
@@ -1352,9 +1352,10 @@
   var STATS = null, statsAt = 0;
   function gb(b) { return b < 1073741824 ? Math.round(b / 1048576) + ' MB' : (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB'; }
   function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; }
+  function statsTtl() { return STATS && Object.keys(STATS.servers).some(function (k) { return STATS.servers[k].starting; }) ? 15000 : 60000; }
   function addStats() {
     if (location.pathname !== '/servers') return;
-    if (Date.now() - statsAt > 60000) {
+    if (Date.now() - statsAt > statsTtl()) {
       statsAt = Date.now();
       fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; // older than 3 minutes: the cron job is not running, show nothing
@@ -1374,6 +1375,7 @@
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
       if (!x || t.querySelector('.gg-stat')) return;
       var parts = [];
+      if (x.starting) parts.push('starting…');
       if (x.up !== undefined) {
         parts.push('RAM ' + gb(x.ram) + (x.memMax ? ' / ' + gb(x.memMax) : ''));
         if (x.cpu !== undefined) parts.push('CPU ' + x.cpu + '%');
@@ -1384,17 +1386,20 @@
       }
       if (x.disk) parts.push('disk ' + gb(x.disk));
       if (!t.querySelector('.gg-pwr')) {
-        var id = t.parentNode.getAttribute('href').split('/').pop(), on = t.dataset.online === 'online', btn = document.createElement('button');
-        btn.className = 'gg-pwr'; btn.type = 'button'; btn.textContent = on ? '■' : '▶'; btn.title = on ? 'Stop' : 'Start';
+        var id = t.parentNode.getAttribute('href').split('/').pop(), on = x.up !== undefined, btn = document.createElement('button');
+        btn.className = 'gg-pwr'; btn.type = 'button'; btn.title = on ? 'Stop' : 'Start';
+        var ico = function () { btn.innerHTML = '<span class="icon icon-' + (on ? 'stop' : 'play') + '"></span>'; };
+        ico();
         btn.onclick = function (e) {
           e.preventDefault(); e.stopPropagation();
           if (btn.disabled) return;
-          if (on && !btn.classList.contains('sure')) { btn.classList.add('sure'); btn.textContent = 'Stop?'; setTimeout(function () { btn.classList.remove('sure'); btn.textContent = '■'; }, 3000); return; }
-          btn.disabled = true; btn.textContent = '…';
-          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { btn.textContent = r.ok ? (on ? 'stopping' : 'starting') : 'failed'; setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
+          if (on && !btn.classList.contains('sure')) { btn.classList.add('sure'); btn.title = 'Click again to stop'; setTimeout(function () { btn.classList.remove('sure'); btn.title = 'Stop'; }, 3000); return; }
+          btn.disabled = true;
+          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { if (!r.ok) { btn.disabled = false; btn.title = 'Failed'; return; } setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
         };
         t.appendChild(btn);
       }
+      t.classList.toggle('gg-starting', !!x.starting);
       var line = document.createElement('span');
       line.className = 'gg-stat'; line.textContent = parts.join(' · ');
       t.appendChild(line);
@@ -1411,8 +1416,9 @@
   function addOnline() {
     var id = serverId(), h = document.querySelector('.server-header');
     if (!id || !h) return;
-    if (!STATS || Date.now() - statsAt > 60000) { if (location.pathname !== '/servers') { statsAt = Date.now(); fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; document.querySelectorAll('.gg-online').forEach(function (e) { e.remove(); }); addOnline(); }).catch(function () { }); } return; }
+    if (!STATS || Date.now() - statsAt > statsTtl()) { if (location.pathname !== '/servers') { statsAt = Date.now(); fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; document.querySelectorAll('.gg-online').forEach(function (e) { e.remove(); }); addOnline(); }).catch(function () { }); } return; }
     var x = STATS.servers[id] || {}, p = x.players, b = x.backup, html = '';
+    var dot = h.querySelector('.status'); if (dot) dot.classList.toggle('gg-starting', !!x.starting);
     if (document.querySelector('.gg-online')) return;
     if (p && p.online) html += '<span class="gg-online-n">' + p.online + '/' + p.max + ' online</span>' + (p.names || []).map(function (n) {
       return '<span class="gg-online-p"><img src="https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/20" alt="" loading="lazy">' + esc(n) + '</span>';

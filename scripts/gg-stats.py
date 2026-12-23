@@ -105,69 +105,78 @@ def backups():
     return out
 
 
-try:
-    state = json.load(open(STATE))
-except Exception:
-    state = {}
-prev = state.get('cpu', {})
-procs = processes()
-bk = backups()
-du_due = now - state.get('du_at', 0) > 1800
-servers, cpu = {}, {}
+def run():
+  global now
+  now = time.time()
+  try:
+      state = json.load(open(STATE))
+  except Exception:
+      state = {}
+  prev = state.get('cpu', {})
+  procs = processes()
+  bk = backups()
+  du_due = now - state.get('du_at', 0) > 1800
+  servers, cpu = {}, {}
 
-for f in glob.glob(SRV + '/*.json'):
-    sid = os.path.basename(f)[:-5]
-    try:
-        d = json.load(open(f))
-    except Exception:
-        continue
-    data = d.get('data', {})
-    s = {'type': d.get('type') or ''}
-    mem = (data.get('memory') or {}).get('value')
-    if mem:
-        s['memMax'] = int(mem) * 1048576
-    st = state.setdefault('srv', {}).setdefault(sid, {})
-    p = procs.get(sid)
-    if p:
-        s['ram'] = p['rss']
-        s['up'] = int(now - p['start'])
-        pv = prev.get(sid)
-        if pv and pv['start'] == p['start'] and now > pv['t']:
-            s['cpu'] = round(max(0, p['ticks'] - pv['ticks']) / TICK / (now - pv['t']) * 100)
-        cpu[sid] = {'ticks': p['ticks'], 't': now, 'start': p['start']}
-        st['lastRun'] = int(now)
-        port = int((data.get('port') or {}).get('value') or 0)
-        if 'minecraft' in (d.get('type') or '') and port:
-            try:
-                s['players'] = ping(port)
-                if s['players']['online']:
-                    st['lastPlayed'] = int(now)
-            except Exception:
-                pass  # still starting or not answering
-    if st.get('lastRun'):
-        s['lastRun'] = st['lastRun']
-    if st.get('lastPlayed'):
-        s['lastPlayed'] = st['lastPlayed']
-    if du_due:
-        try:
-            st['disk'] = int(subprocess.run(['du', '-sb', os.path.join(SRV, sid)], capture_output=True, text=True, timeout=120).stdout.split()[0])
-        except Exception:
-            pass
-    if st.get('disk'):
-        s['disk'] = st['disk']
-    if sid in bk:
-        s['backup'] = bk[sid]  # present = part of the nightly backup; empty = no file yet
-    servers[sid] = s
+  for f in glob.glob(SRV + '/*.json'):
+      sid = os.path.basename(f)[:-5]
+      try:
+          d = json.load(open(f))
+      except Exception:
+          continue
+      data = d.get('data', {})
+      s = {'type': d.get('type') or ''}
+      mem = (data.get('memory') or {}).get('value')
+      if mem:
+          s['memMax'] = int(mem) * 1048576
+      st = state.setdefault('srv', {}).setdefault(sid, {})
+      p = procs.get(sid)
+      if p:
+          s['ram'] = p['rss']
+          s['up'] = int(now - p['start'])
+          pv = prev.get(sid)
+          if pv and pv['start'] == p['start'] and now > pv['t']:
+              s['cpu'] = round(max(0, p['ticks'] - pv['ticks']) / TICK / (now - pv['t']) * 100)
+          cpu[sid] = {'ticks': p['ticks'], 't': now, 'start': p['start']}
+          st['lastRun'] = int(now)
+          port = int((data.get('port') or {}).get('value') or 0)
+          if 'minecraft' in (d.get('type') or '') and port:
+              try:
+                  s['players'] = ping(port)
+                  if s['players']['online']:
+                      st['lastPlayed'] = int(now)
+              except Exception:
+                  s['starting'] = True  # process runs, but the game does not answer yet
+      if st.get('lastRun'):
+          s['lastRun'] = st['lastRun']
+      if st.get('lastPlayed'):
+          s['lastPlayed'] = st['lastPlayed']
+      if du_due:
+          try:
+              st['disk'] = int(subprocess.run(['du', '-sb', os.path.join(SRV, sid)], capture_output=True, text=True, timeout=120).stdout.split()[0])
+          except Exception:
+              pass
+      if st.get('disk'):
+          s['disk'] = st['disk']
+      if sid in bk:
+          s['backup'] = bk[sid]  # present = part of the nightly backup; empty = no file yet
+      servers[sid] = s
 
-if du_due:
-    state['du_at'] = now
-state['cpu'] = cpu
-du = shutil.disk_usage('/')
-mi = dict((l.split(':')[0], int(l.split()[1]) * 1024) for l in open('/proc/meminfo'))
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-for path, obj in ((OUT, {'t': int(now), 'disk': {'free': du.free, 'total': du.total}, 'mem': {'used': mi['MemTotal'] - mi['MemAvailable'], 'total': mi['MemTotal']}, 'servers': servers}), (STATE, state)):
-    tmp = path + '.tmp'
-    with open(tmp, 'w') as fh:
-        json.dump(obj, fh)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+  if du_due:
+      state['du_at'] = now
+  state['cpu'] = cpu
+  du = shutil.disk_usage('/')
+  mi = dict((l.split(':')[0], int(l.split()[1]) * 1024) for l in open('/proc/meminfo'))
+  os.makedirs(os.path.dirname(OUT), exist_ok=True)
+  for path, obj in ((OUT, {'t': int(now), 'disk': {'free': du.free, 'total': du.total}, 'mem': {'used': mi['MemTotal'] - mi['MemAvailable'], 'total': mi['MemTotal']}, 'servers': servers}), (STATE, state)):
+      tmp = path + '.tmp'
+      with open(tmp, 'w') as fh:
+          json.dump(obj, fh)
+      os.chmod(tmp, 0o644)
+      os.replace(tmp, path)
+
+
+for i in range(4):
+    run()
+    if i < 3:
+        time.sleep(15 - (time.time() - now) % 15)
