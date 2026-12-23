@@ -1359,7 +1359,8 @@
     if (domOnline !== (x.up !== undefined)) { anyStarting = true; if (Date.now() - statsAt > 5000) statsAt = 0; } // panel state changed since the stats: fetch again
     return !!x.starting || (domOnline && x.up === undefined && /minecraft/.test(x.type || ''));
   }
-  function statsTtl() { return anyStarting ? 5000 : location.pathname === '/servers' ? 15000 : 60000; }
+  var pendingStart = {}; // started from a tile: yellow right away, until the stats see the process
+  function statsTtl() { return anyStarting || location.pathname === '/servers' ? 5000 : 60000; }
   setInterval(function () { addStats(); addOnline(); }, 5000); // the panel changes the online state as an attribute, which does not trigger bouw()
   function addStats() {
     if (location.pathname !== '/servers') return;
@@ -1382,7 +1383,9 @@
     }
     document.querySelectorAll('a[href^="/servers/view/"] .server').forEach(function (t) {
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
-      var state = !x ? '' : x.starting ? 'starting' : x.up !== undefined ? 'on' : 'off'; // the overview never refreshes its own online state
+      var tid = t.parentNode.getAttribute('href').split('/').pop();
+      if (x && x.up !== undefined) delete pendingStart[tid];
+      var state = !x ? '' : x.starting || pendingStart[tid] ? 'starting' : x.up !== undefined ? 'on' : 'off'; // the overview never refreshes its own online state
       t.classList.toggle('gg-starting', state === 'starting');
       t.classList.toggle('gg-s-on', state === 'on');
       t.classList.toggle('gg-s-off', state === 'off');
@@ -1409,7 +1412,7 @@
           if (btn.disabled) return;
           if (on && !btn.classList.contains('sure')) { btn.classList.add('sure'); btn.title = 'Click again to stop'; setTimeout(function () { btn.classList.remove('sure'); btn.title = 'Stop'; }, 3000); return; }
           btn.disabled = true;
-          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { if (!r.ok) { btn.disabled = false; btn.title = 'Failed'; return; } setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
+          api('/servers/' + id + '/' + (on ? 'stop' : 'start'), { method: 'POST' }).then(function (r) { if (!r.ok) { btn.disabled = false; btn.title = 'Failed'; return; } if (!on) { pendingStart[id] = 1; t.classList.add('gg-starting'); t.classList.remove('gg-s-off'); } setTimeout(function () { statsAt = 0; addStats(); }, 8000); }); // rebuilt with the new state
         };
         t.appendChild(btn);
       }

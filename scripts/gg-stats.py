@@ -190,7 +190,7 @@ def run():
       os.replace(tmp, path)
 
 
-for i in range(4):
+for i in range(12):  # every 5 s, so a starting server shows yellow for its whole start
     run()
-    if i < 3:
-        time.sleep(15 - (time.time() - now) % 15)
+    if i < 11:
+        time.sleep(5 - (time.time() - now) % 5)
