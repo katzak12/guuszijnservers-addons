@@ -85,12 +85,33 @@ def processes():
     return out
 
 
+def backups():
+    """server id -> newest nightly world backup {t, size}; the id/name pairs come from world-backup.sh itself."""
+    out, names = {}, {}
+    try:
+        for line in open('/usr/local/bin/world-backup.sh'):
+            w = line.split()
+            if len(w) >= 3 and w[0] == 'b':
+                names[w[2].split('/')[0]] = w[1]
+    except Exception:
+        return out
+    for sid, name in names.items():
+        files = glob.glob('/home/ubuntu/backups/worlds/%s-*.tgz' % name)
+        if files:
+            f = max(files, key=os.path.getmtime)
+            out[sid] = {'t': int(os.path.getmtime(f)), 'size': os.path.getsize(f)}
+        else:
+            out[sid] = {}
+    return out
+
+
 try:
     state = json.load(open(STATE))
 except Exception:
     state = {}
 prev = state.get('cpu', {})
 procs = processes()
+bk = backups()
 du_due = now - state.get('du_at', 0) > 1800
 servers, cpu = {}, {}
 
@@ -101,7 +122,7 @@ for f in glob.glob(SRV + '/*.json'):
     except Exception:
         continue
     data = d.get('data', {})
-    s = {}
+    s = {'type': d.get('type') or ''}
     mem = (data.get('memory') or {}).get('value')
     if mem:
         s['memMax'] = int(mem) * 1048576
@@ -134,6 +155,8 @@ for f in glob.glob(SRV + '/*.json'):
             pass
     if st.get('disk'):
         s['disk'] = st['disk']
+    if sid in bk:
+        s['backup'] = bk[sid]  # present = part of the nightly backup; empty = no file yet
     servers[sid] = s
 
 if du_due:
