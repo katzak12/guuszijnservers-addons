@@ -1352,7 +1352,11 @@
   var STATS = null, statsAt = 0;
   function gb(b) { return b < 1073741824 ? Math.round(b / 1048576) + ' MB' : (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB'; }
   function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; }
-  function statsTtl() { return STATS && Object.keys(STATS.servers).some(function (k) { return STATS.servers[k].starting; }) ? 15000 : 60000; }
+  // starting = the game does not answer yet, or PufferPanel already says online before the stats script saw the process
+  var anyStarting = false;
+  function startingNow(id, domOnline) { var x = (STATS && STATS.servers[id]) || {}; return !!x.starting || (domOnline && x.up === undefined && /minecraft/.test(x.type || '')); }
+  function statsTtl() { return anyStarting ? 5000 : 60000; }
+  setInterval(function () { if (anyStarting) { addStats(); addOnline(); } }, 5000);
   function addStats() {
     if (location.pathname !== '/servers') return;
     if (Date.now() - statsAt > statsTtl()) {
@@ -1365,6 +1369,7 @@
       return;
     }
     if (!STATS) return;
+    anyStarting = false;
     var head = document.querySelector('main h1'); // the theme writes "Gameservers" into this h1 with ::before
     if (head && STATS.disk && !head.querySelector('.gg-free')) {
       var f = STATS.disk.free, warn = f < 5368709120 ? ' bad' : f < 10737418240 ? ' warn' : '';
@@ -1373,6 +1378,9 @@
     }
     document.querySelectorAll('a[href^="/servers/view/"] .server').forEach(function (t) {
       var x = STATS.servers[t.parentNode.getAttribute('href').split('/').pop()];
+      var tid = t.parentNode.getAttribute('href').split('/').pop(), st = startingNow(tid, t.dataset.online === 'online');
+      t.classList.toggle('gg-starting', st);
+      if (st) anyStarting = true;
       if (!x || t.querySelector('.gg-stat')) return;
       var parts = [];
       if (x.starting) parts.push('starting…');
@@ -1399,7 +1407,6 @@
         };
         t.appendChild(btn);
       }
-      t.classList.toggle('gg-starting', !!x.starting);
       var line = document.createElement('span');
       line.className = 'gg-stat'; line.textContent = parts.join(' · ');
       t.appendChild(line);
@@ -1418,7 +1425,7 @@
     if (!id || !h) return;
     if (!STATS || Date.now() - statsAt > statsTtl()) { if (location.pathname !== '/servers') { statsAt = Date.now(); fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; document.querySelectorAll('.gg-online').forEach(function (e) { e.remove(); }); addOnline(); }).catch(function () { }); } return; }
     var x = STATS.servers[id] || {}, p = x.players, b = x.backup, html = '';
-    var dot = h.querySelector('.status'); if (dot) dot.classList.toggle('gg-starting', !!x.starting);
+    var dot = h.querySelector('.status'), st = dot && startingNow(id, dot.classList.contains('online')); if (dot) dot.classList.toggle('gg-starting', !!st); anyStarting = !!st;
     if (document.querySelector('.gg-online')) return;
     if (p && p.online) html += '<span class="gg-online-n">' + p.online + '/' + p.max + ' online</span>' + (p.names || []).map(function (n) {
       return '<span class="gg-online-p"><img src="https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/20" alt="" loading="lazy">' + esc(n) + '</span>';
