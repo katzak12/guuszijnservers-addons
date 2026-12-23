@@ -1429,7 +1429,7 @@
     if (!id || !h) return;
     if (!STATS || Date.now() - statsAt > statsTtl()) { if (location.pathname !== '/servers') { statsAt = Date.now(); fetch('/gg/stats/stats.json', { cache: 'no-store', credentials: 'include' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { STATS = j && Date.now() / 1000 - j.t < 180 ? j : { servers: {} }; document.querySelectorAll('.gg-online').forEach(function (e) { e.remove(); }); addOnline(); }).catch(function () { }); } return; }
     var x = STATS.servers[id] || {}, p = x.players, b = x.backup, html = '';
-    var dot = h.querySelector('.status'), st = dot && startingNow(id, dot.classList.contains('online')); if (dot) dot.classList.toggle('gg-starting', !!st); anyStarting = !!st;
+    anyStarting = false; var dot = h.querySelector('.status'), st = dot && startingNow(id, dot.classList.contains('online')); if (dot) dot.classList.toggle('gg-starting', !!st); if (st) anyStarting = true;
     if (document.querySelector('.gg-online')) return;
     if (p && p.online) html += '<span class="gg-online-n">' + p.online + '/' + p.max + ' online</span>' + (p.names || []).map(function (n) {
       return '<span class="gg-online-p"><img src="https://mc-heads.net/avatar/' + encodeURIComponent(n) + '/20" alt="" loading="lazy">' + esc(n) + '</span>';
