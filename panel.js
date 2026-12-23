@@ -1354,7 +1354,11 @@
   function dur(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; }
   // starting = the game does not answer yet, or PufferPanel already says online before the stats script saw the process
   var anyStarting = false;
-  function startingNow(id, domOnline) { var x = (STATS && STATS.servers[id]) || {}; return !!x.starting || (domOnline && x.up === undefined && /minecraft/.test(x.type || '')); }
+  function startingNow(id, domOnline) {
+    var x = (STATS && STATS.servers[id]) || {};
+    if (domOnline !== (x.up !== undefined)) { anyStarting = true; if (Date.now() - statsAt > 5000) statsAt = 0; } // panel state changed since the stats: fetch again
+    return !!x.starting || (domOnline && x.up === undefined && /minecraft/.test(x.type || ''));
+  }
   function statsTtl() { return anyStarting ? 5000 : 60000; }
   setInterval(function () { if (anyStarting) { addStats(); addOnline(); } }, 5000);
   function addStats() {
