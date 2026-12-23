@@ -5,7 +5,9 @@
 - last time a server ran / had players (kept in a state file)
 - disk use per server (every 30 minutes) and free disk space
 stats.json sits behind the panel login (NPM auth_request), because it holds player names."""
-import glob, json, os, shutil, socket, struct, subprocess, time
+import glob, json, os, re, shutil, socket, struct, subprocess, time
+
+DONE = re.compile(rb'(?:Server thread/INFO\]|DedicatedServer\]): Done \(')  # Paper and Forge/Fabric startup finished
 
 SRV = '/var/lib/pufferpanel/servers'
 OUT = '/home/ubuntu/npm/data/gg/stats/stats.json'
@@ -141,12 +143,24 @@ def run():
           st['lastRun'] = int(now)
           port = int((data.get('port') or {}).get('value') or 0)
           if 'minecraft' in (d.get('type') or '') and port:
+              # the game answers pings while it is still loading the world, so "Done (" in this start's log decides
+              if st.get('doneStart') != p['start']:
+                  try:
+                      log = os.path.join(SRV, sid, 'logs', 'latest.log')
+                      with open(log, 'rb') as fh:
+                          head = fh.read(1 << 20)
+                      if os.path.getmtime(log) >= p['start'] - 5 and DONE.search(head):
+                          st['doneStart'] = p['start']
+                  except Exception:
+                      pass
+              if st.get('doneStart') != p['start']:
+                  s['starting'] = True
               try:
                   s['players'] = ping(port)
                   if s['players']['online']:
                       st['lastPlayed'] = int(now)
               except Exception:
-                  s['starting'] = True  # process runs, but the game does not answer yet
+                  pass
       if st.get('lastRun'):
           s['lastRun'] = st['lastRun']
       if st.get('lastPlayed'):
